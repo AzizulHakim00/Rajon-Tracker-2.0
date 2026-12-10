@@ -201,7 +201,7 @@ def _wizard() -> tuple[str, str] | None:
     frame = ttk.Frame(root, padding=24)
     frame.grid()
     ttk.Label(frame, text="Install Rajon Tracker", font=("Segoe UI", 16, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
-    ttk.Label(frame, text="During active sessions, this app records foreground application and window titles.\nData stays on this computer; review the privacy policy before use.", wraplength=450).grid(row=1, column=0, columnspan=2, pady=(12, 18), sticky="w")
+    ttk.Label(frame, text="Foreground activity tracking is off by default.\nIf you enable it in Rajon Tracker, activity stays on this computer.", wraplength=450).grid(row=1, column=0, columnspan=2, pady=(12, 18), sticky="w")
     university = tk.StringVar()
     name = tk.StringVar()
     ttk.Label(frame, text="University (required)").grid(row=2, column=0, sticky="w")

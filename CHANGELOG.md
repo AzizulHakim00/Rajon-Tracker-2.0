@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-alpha.3
+
+- Clarified the setup wizard's foreground tracking disclosure.
+- Added diagnostics for unattended installation and uninstall.
+- Added disposable Windows installer lifecycle checks, native synthetic display capture, and a regression for signed monitor offsets.
+
 ## 2.0.0-alpha.2
 
 - Fixed first-run onboarding so acknowledging local storage leaves foreground tracking disabled unless the user explicitly selects it.

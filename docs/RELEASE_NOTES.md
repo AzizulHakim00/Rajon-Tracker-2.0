@@ -1,4 +1,8 @@
-# 2.0.0-alpha.2
+# 2.0.0-alpha.3
+
+The Windows setup now describes foreground tracking as opt-in and exposes a diagnostic log for unattended tests. QA includes an actual packaged desktop walkthrough, installation and uninstall on a disposable Windows VM, and live recording of a synthetic pattern on one physical display. Multi-monitor recording remains a separate acceptance check.
+
+## 2.0.0-alpha.2
 
 First-run onboarding now keeps foreground tracking off when users acknowledge local storage without opting into collection. Existing profile settings are preserved. If you configured alpha.1, review the Activity preference before your next session.
 

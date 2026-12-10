@@ -1,5 +1,12 @@
 # Windows alpha test evidence
 
+## Desktop and installer acceptance follow-up
+
+- Operated the alpha.2 portable dashboard directly on Windows 11 Home. Started and stopped a 21-second sample session, saved a note, exported Excel and PDF, and closed the app. The workbook matched SQLite and the PDF was complete.
+- Opened the actual alpha.2 setup wizard and confirmed that a blank institution is rejected.
+- A fresh Windows Server 2025 hosted VM installed, reinstalled and uninstalled the build, checked shortcuts and Apps registration, and preserved a synthetic profile marker. An initial unattended uninstall exited unsuccessfully. The two diagnostic reruns passed the complete lifecycle.
+- On the Windows 11 host, the real recorder captured and decoded an opaque synthetic pattern on one physical monitor. The test removed the temporary clip. CI also has a probe that reports when a usable display is unavailable. A hardware two-display or mixed-DPI test remains open.
+
 ## 2.0.0-alpha.2 rerun
 
 The smoke test found a first-run privacy defect in alpha.1. The foreground-tracking checkbox was preselected even though the SQLite default was off. Alpha.2 keeps it unchecked and verifies the default in both the UI regression and packaged startup check.

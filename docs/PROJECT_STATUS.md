@@ -1,5 +1,9 @@
 # Project status
 
+## 2.0.0-alpha.3
+
+The interactive normal-session and report walkthrough passed on the packaged Windows desktop app. A fresh hosted Windows VM exercised actual installation and uninstall, and the local Windows recorder encoded and decoded a known live test pattern on the one physical display. Two-display acceptance and public redistribution remain open.
+
 ## 2.0.0-alpha.2
 
 First-run foreground tracking now requires an explicit selection. The smoke rerun tested onboarding, productivity and exam sessions, Excel and PDF files and database backup using synthetic data. See [test results](TEST_RESULTS.md) and the draft pull request's checks.
