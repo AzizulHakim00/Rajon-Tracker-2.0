@@ -2,7 +2,7 @@
 
 ## 2.0.0-alpha.1
 
-Development branch is feature/unified-tracking-engine. The baseline is Tracker-v2 c7b44e003097bad5cf420c66ff25da05e1d7e44c. The original hotfix at 4173b211539608648666e300d058172df4fb9b2b informed the migration, reporting and recording requirements. The Git branch tip identifies the exact current revision.
+Development branch is feature/unified-tracking-engine. The baseline is Tracker-v2 c7b44e003097bad5cf420c66ff25da05e1d7e44c. The original hotfix at 4173b211539608648666e300d058172df4fb9b2b informed the migration, reporting and recording requirements. The Git branch tip identifies the exact current revision. Local Windows binaries were built from the application code in 39de794b132aaedc3551aa3168f18e7414d1f714.
 
 - Verified reference refs, recent Windows jobs, published release inventories and the initially empty destination.
 - Corrected multi-segment idle accounting, separate timer display, selected-project export and reporting privacy defaults.
@@ -13,3 +13,7 @@ Development branch is feature/unified-tracking-engine. The baseline is Tracker-v
 ## Open engineering work
 
 Recording catalog and conversion, configurable retention, report analytics and cancellation, full-data backup and restore UI, comprehensive project management, exam scheduling, accessibility matrix and sanitized diagnostics remain pending. See [known limitations](KNOWN_LIMITATIONS.md) and [release checklist](RELEASE_CHECKLIST.md). Clean-device acceptance and rights review remain open.
+
+## QA artifact and repository status
+
+Portable extraction, SHA-256 checks, frozen startup, FFmpeg availability, and setup payload extraction and startup passed locally. Automatic approval review blocked the public GitHub push pending authorization for the inherited history and alpha source. The binaries are unsigned and remain local QA artifacts. Fresh-account installation and live selected-monitor recording are open acceptance items.
