@@ -9,7 +9,7 @@ ROOT_FILES = {
     'pyproject.toml', 'requirements.txt', 'requirements-dev.txt', 'requirements-lock.txt',
 }
 SOURCE_DIRS = {'.github', 'assets', 'docs', 'installers', 'packaging', 'scripts', 'services', 'tests', 'ui', 'licenses'}
-PRIVATE_SUFFIXES = {'.db', '.sqlite', '.sqlite3', '.xlsx', '.pdf', '.pfx', '.p12', '.pem', '.key', '.pyc', '.pyo', '.exe', '.zip', '.log'}
+PRIVATE_SUFFIXES = {'.db', '.sqlite', '.sqlite3', '.xlsx', '.pdf', '.pfx', '.p12', '.pem', '.key', '.pyc', '.pyo', '.exe', '.zip', '.log', '.mp4', '.part'}
 
 
 def build_source_archive(root: Path, output: Path) -> Path:

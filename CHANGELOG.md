@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 - 2026-12-10
+
+- Add consent-based Windows desktop recording with visible recording status and local H.264 MP4 output.
+- Finalize video asynchronously and allow retry after encoder failure.
+- Restore timer checkpoints, correct idle accounting, and finalize exams atomically.
+- Restore the Windows build script and frozen-app smoke test.
+
 ## 1.1.1 - 2026-12-10
 
 - Apply the activity recording preference before reading the foreground app or

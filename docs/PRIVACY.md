@@ -14,9 +14,21 @@ account, send telemetry, upload activity, or connect to a university server.
 - Local diagnostic logs for application errors.
 
 Window titles may contain document names, search terms, or other sensitive text.
-The app does not record keystrokes, take screenshots, record audio, or read document
-contents. Idle detection asks Windows how long ago input occurred; it does not
+Window-title tracking does not record keystrokes, audio, or document contents. Idle detection asks Windows how long ago input occurred; it does not
 record the input itself. Recording stops when the timer is paused or stopped.
+
+## Screen video
+
+Screen video requires your explicit confirmation each time you start it. It records
+the visible desktop across your displays, including anything that appears on screen.
+The status bar and window title show when video capture is active. Capture stops
+when you stop the recording, pause the timer, or finish the session. Resuming the
+timer requires a new confirmation to begin recording again.
+
+The video contains no audio and is saved under
+`%LOCALAPPDATA%\Rajon Tracker\recordings` as an MP4. **Recordings folder** opens that
+location. You can delete videos there. They are separate from database backups and
+session reports.
 
 ## Your controls
 

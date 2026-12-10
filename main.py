@@ -66,8 +66,8 @@ def run_app(self_test=False, screenshot=None):
                 Path(screenshot).parent.mkdir(parents=True, exist_ok=True)
                 if not window.grab().save(str(screenshot)):
                     raise RuntimeError('Screenshot could not be saved')
-            assert len(database.get_projects()) == 2
-            assert window.isVisible()
+            if len(database.get_projects()) != 2 or not window.isVisible():
+                raise RuntimeError('Startup self-test did not display the sample workspace')
             window.hide()
             print(f'Rajon Tracker {config.APP_VERSION}: isolated startup self-test passed', flush=True)
             return 0
@@ -90,8 +90,14 @@ def run_app(self_test=False, screenshot=None):
 def main():
     parser = argparse.ArgumentParser(description='Rajon Tracker for Windows')
     parser.add_argument('--self-test', action='store_true', help='Run an isolated, noninteractive startup check')
+    parser.add_argument('--check-encoder', action='store_true', help='Verify the Windows recorder dependencies')
     parser.add_argument('--screenshot', type=Path, help='Save the self-test dashboard image')
     args = parser.parse_args()
+    if args.check_encoder:
+        from services.screen_recorder import check_windows_encoder
+        check_windows_encoder()
+        if not args.self_test:
+            return 0
     if args.self_test:
         with tempfile.TemporaryDirectory(prefix='rajon-self-test-') as folder:
             os.environ['RAJON_TRACKER_DATA_DIR'] = folder

@@ -9,7 +9,7 @@ class SourceArchiveTests(unittest.TestCase):
         from scripts.source_archive import build_source_archive
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for name in ('main.py', 'README.md', 'docs/guide.md', 'docs/private.db',
+            for name in ('main.py', 'README.md', 'docs/guide.md', 'docs/private.db', 'docs/private.mp4', 'docs/private.part',
                          'local-data/sample.xlsx', 'venv/private.py', '.git/config',
                          'services/tracker.py', 'services/__pycache__/tracker.pyc', '.env'):
                 path = root / name

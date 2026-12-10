@@ -1,8 +1,10 @@
 ﻿import os
 import datetime
+import sys
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -21,8 +23,9 @@ from PySide6.QtWidgets import (
 )
 
 import database
-from config import APP_NAME, APP_REPORT_PREFIX, APP_WINDOW_TITLE, DEVELOPED_BY_TEXT
+from config import APP_DATA_DIR, APP_NAME, APP_REPORT_PREFIX, APP_WINDOW_TITLE, DEVELOPED_BY_TEXT
 from services.exporter import export_to_excel, export_to_pdf
+from services.screen_recorder import ScreenRecorder
 from services.tracker import TrackerService
 from ui.dialogs import ManageProjectsDialog, SettingsDialog
 
@@ -40,8 +43,14 @@ class MainWindow(QMainWindow):
         self.tracker.focus_updated.connect(self.update_focus_display)
         self.tracker.idle_threshold_reached.connect(self.handle_idle_threshold)
 
+        self.recorder = ScreenRecorder(Path(APP_DATA_DIR) / "recordings", self)
+        self.recorder.state_changed.connect(self.update_recording_controls)
+        self.recorder.saved.connect(self.recording_saved)
+        self.recorder.failed.connect(self.recording_failed)
+        self.closing_after_recording = False
         self.selected_project_id = None
         self.setup_ui()
+        self.update_recording_controls(self.recorder.state)
         self.refresh_projects_table()
 
         self.ui_refresh_timer = QTimer(self)
@@ -221,7 +230,16 @@ class MainWindow(QMainWindow):
         export_pdf_btn.setProperty("class", "ActionBtn")
         export_pdf_btn.clicked.connect(self.export_report_pdf)
 
+        self.record_button = QPushButton("Record screen")
+        self.record_button.clicked.connect(self.toggle_recording)
+        recordings_button = QPushButton("Recordings folder")
+        recordings_button.clicked.connect(self.open_recordings_folder)
+
+        self.recording_indicator = QLabel()
+        self.statusBar().addPermanentWidget(self.recording_indicator)
         bottom_layout.addWidget(settings_btn)
+        bottom_layout.addWidget(self.record_button)
+        bottom_layout.addWidget(recordings_button)
         bottom_layout.addStretch()
         bottom_layout.addWidget(export_pdf_btn)
         bottom_layout.addWidget(export_btn)
@@ -271,6 +289,7 @@ class MainWindow(QMainWindow):
         self.start_time_label.setText("Session Started: -")
 
     def refresh_projects_table(self):
+        selected_id = self.selected_project_id
         projects = database.get_projects(active_only=True)
         self.projects_table.setRowCount(len(projects))
 
@@ -311,26 +330,23 @@ class MainWindow(QMainWindow):
 
             self.projects_table.setCellWidget(row, 2, self.create_action_cell(action_btn))
 
+        for row, project in enumerate(projects):
+            if project["id"] == selected_id:
+                self.projects_table.selectRow(row)
+                break
+        self.on_project_selected()
         self.refresh_projects_table_times()
 
     def refresh_projects_table_times(self):
+        totals = database.get_project_totals()
+        if self.tracker.is_running:
+            project_id = self.tracker.project_id
+            totals[project_id] = self.tracker.project_total_seconds(project_id)
         for row in range(self.projects_table.rowCount()):
             item = self.projects_table.item(row, 0)
-            if not item:
-                continue
-            pid = item.data(Qt.UserRole)
-
-            total_seconds = int(database.get_project_total_time(pid))
-
-            if self.tracker.is_running and self.tracker.project_id == pid:
-                total_seconds += self.tracker.current_session_seconds
-                if not self.tracker.is_paused:
-                    import time
-
-                    total_seconds += int(time.time() - self.tracker.start_timestamp)
-
-            time_item = QTableWidgetItem(self.format_time(total_seconds))
-            self.projects_table.setItem(row, 1, time_item)
+            if item:
+                total = totals.get(item.data(Qt.UserRole), 0)
+                self.projects_table.setItem(row, 1, QTableWidgetItem(self.format_time(total)))
 
     def on_project_selected(self):
         selected_items = self.projects_table.selectedItems()
@@ -425,8 +441,7 @@ class MainWindow(QMainWindow):
         if reply != QMessageBox.Yes:
             return
 
-        self.tracker.stop_session("Exam finished")
-        database.mark_exam_project_completed(project_id)
+        self.tracker.stop_session("Exam finished", finish_exam=True)
         self.reset_project_status_panel()
         self.refresh_projects_table()
         self.refresh_usage_table()
@@ -435,13 +450,7 @@ class MainWindow(QMainWindow):
         self.timer_label.setText(text)
 
         if self.tracker.is_running:
-            total_seconds = int(database.get_project_total_time(self.tracker.project_id))
-            total_seconds += self.tracker.current_session_seconds
-            if not self.tracker.is_paused:
-                import time
-
-                total_seconds += int(time.time() - self.tracker.start_timestamp)
-
+            total_seconds = self.tracker.project_total_seconds(self.tracker.project_id)
             self.project_total_time_lbl.setText(f"Total time: {self.format_time(total_seconds)}")
 
     def update_status_display(self, text):
@@ -455,6 +464,9 @@ class MainWindow(QMainWindow):
 
         self.status_label.setText(f"<font color='{color}'>&#9679;</font> {text}")
 
+        if text != "Active":
+            self.recorder.stop()
+        self.update_recording_controls(self.recorder.state)
         if "Idle" in text:
             self.refresh_projects_table()
 
@@ -521,6 +533,52 @@ class MainWindow(QMainWindow):
         d = ManageProjectsDialog(self)
         d.exec()
         self.refresh_projects_table()
+
+    def toggle_recording(self):
+        if self.recorder.state in ("starting", "recording"):
+            self.recorder.stop()
+            return
+        if self.recorder.state != "idle" or not self.tracker.is_running or self.tracker.is_paused:
+            return
+        consent = QMessageBox.question(
+            self, "Record desktop", "Record all visible screens for this session? "
+            "The video is saved locally. You can stop recording at any time.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if consent == QMessageBox.Yes and self.tracker.is_running and not self.tracker.is_paused:
+            self.recorder.start(self.tracker.session_id)
+
+    def update_recording_controls(self, state):
+        can_start = sys.platform == "win32" and self.tracker.is_running and not self.tracker.is_paused
+        self.record_button.setEnabled(state in ("starting", "recording") or (state == "idle" and can_start))
+        self.record_button.setText({
+            "idle": "Record screen", "starting": "Cancel recording",
+            "recording": "Stop recording", "saving": "Saving video…",
+        }[state])
+        indicator = {
+            "idle": "", "starting": "Starting screen recording…",
+            "recording": "● Screen recording active", "saving": "Saving screen recording…",
+        }[state]
+        self.recording_indicator.setText(indicator)
+        self.recording_indicator.setStyleSheet("color: #ff6565;" if state == "recording" else "")
+        self.setWindowTitle(f"{indicator} | {APP_WINDOW_TITLE}" if indicator else APP_WINDOW_TITLE)
+        self.record_button.setToolTip("Start a timer to record the desktop on Windows.")
+        if state == "idle" and self.closing_after_recording:
+            QTimer.singleShot(0, self.close)
+
+    def recording_saved(self, path):
+        self.statusBar().showMessage(f"Video saved: {Path(path).name}", 10000)
+
+    def recording_failed(self, message):
+        self.statusBar().showMessage(message, 15000)
+
+    def open_recordings_folder(self):
+        try:
+            self.recorder.directory.mkdir(parents=True, exist_ok=True)
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.recorder.directory))):
+                raise OSError("Could not open the folder")
+        except OSError:
+            self.statusBar().showMessage("Could not open the recordings folder.", 10000)
 
     def open_settings(self):
         dialog = SettingsDialog(self)
@@ -623,6 +681,13 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Export Failed", "Failed to generate PDF report.")
 
     def closeEvent(self, event):
+        if self.closing_after_recording:
+            if self.recorder.state == "idle":
+                event.accept()
+            else:
+                event.ignore()
+            return
+
         if self.tracker.is_running:
             current_project = database.get_project_by_id(self.tracker.project_id)
             if self.is_exam_project(current_project):
@@ -645,6 +710,11 @@ class MainWindow(QMainWindow):
         if reply == QMessageBox.Yes:
             if self.tracker.is_running:
                 self.tracker.stop_session("Auto-saved on exit")
+            if self.recorder.state != "idle":
+                self.closing_after_recording = True
+                self.recorder.stop()
+                event.ignore()
+                return
             event.accept()
         else:
             event.ignore()

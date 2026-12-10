@@ -6,7 +6,7 @@ from contextlib import closing
 from unittest import mock
 
 import database
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtWidgets import QApplication
 from services import tracker as tracker_module
 
 
@@ -101,7 +101,7 @@ class FakeClock:
 class TrackerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QCoreApplication.instance() or QCoreApplication([])
+        cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
         DatabaseTests.setUp(self)
@@ -175,6 +175,7 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(database.get_project_total_time(self.project_id), 10)
 
     def test_idle_closes_activity_without_counting_idle_as_work(self):
+        database.set_setting("record_activity", "1")
         self.service.start_session(self.project_id)
         self.clock.value += 70
         with mock.patch.object(tracker_module, "get_idle_duration_seconds", return_value=65), \

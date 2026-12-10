@@ -3,6 +3,7 @@ defusedxml==0.7.1
 et_xmlfile==2.0.0
 fonttools==4.62.1
 fpdf2==2.8.7
+imageio-ffmpeg==0.6.0
 openpyxl==3.1.5
 packaging==26.0
 pefile==2024.8.26

@@ -11,7 +11,7 @@ class TrackerService(QObject):
     time_updated = Signal(str)  # HH:MM:SS format
     status_updated = Signal(str) # "Active", "Paused", "Idle"
     focus_updated = Signal(str, str, str) # app_name, window_title, website
-    
+
     # Signal when idle threshold reached (requires user choice)
     idle_threshold_reached = Signal(int) # amount of idle minutes
 
@@ -22,18 +22,18 @@ class TrackerService(QObject):
         self.session_id = None
         self.project_id = None
         self.task_type_id = None
-        
+
         # Timing variables
         self.start_timestamp = 0
         self.current_session_seconds = 0
         self.historical_project_seconds = 0
         self.idle_seconds_accumulated = 0
-        
+
         # Activity logging
         self.current_log_id = None
         self.current_activity = None
         self.log_start_timestamp = 0
-        
+
         # Qt timer for ticking every second
         self.tick_timer = QTimer(self)
         self.tick_timer.timeout.connect(self._tick)
@@ -41,133 +41,105 @@ class TrackerService(QObject):
     def start_session(self, project_id, custom_start_dt=None):
         if self.is_running:
             return False
-            
+
+        now = time.monotonic()
+        start_time = custom_start_dt.isoformat() if custom_start_dt else None
+        self.session_id = database.create_session(project_id, start_time)
         self.project_id = project_id
-        
-        start_time_iso = None
-        if custom_start_dt:
-            # We assume custom_start_dt is a python datetime object
-            start_time_iso = custom_start_dt.isoformat()
-            self.start_timestamp = custom_start_dt.timestamp()
-        else:
-            self.start_timestamp = time.time()
-            start_time_iso = datetime.datetime.now().isoformat()
-        
-        # Create db record
-        self.session_id = database.create_session(project_id, start_time_iso)
-        
         self.is_running = True
         self.is_paused = False
-        self.current_session_seconds = 0
+        self.start_timestamp = now
+        self.last_checkpoint = now
+        self.current_session_seconds = (
+            max(0, int(time.time() - custom_start_dt.timestamp())) if custom_start_dt else 0
+        )
         self.idle_seconds_accumulated = 0
         self.historical_project_seconds = database.get_project_total_time(project_id)
-        
-        # Start initial activity log
         self.refresh_activity()
-        
         self.tick_timer.start(1000)
         self.status_updated.emit("Active")
+        self._update_display()
         return True
 
-    def pause_session(self):
+    def current_elapsed_seconds(self):
+        if not self.is_running or self.is_paused:
+            return self.current_session_seconds
+        return self.current_session_seconds + max(0, int(time.monotonic() - self.start_timestamp))
+
+    def project_total_seconds(self, project_id):
+        if self.is_running and self.project_id == project_id:
+            return self.historical_project_seconds + self.current_elapsed_seconds()
+        return database.get_project_total_time(project_id)
+
+    def checkpoint(self):
+        elapsed = self.current_elapsed_seconds()
+        if self.is_running and not self.is_paused:
+            database.update_session_status(self.session_id, "Active", elapsed, self.idle_seconds_accumulated)
+            self.last_checkpoint = time.monotonic()
+        return elapsed
+
+    def pause_session(self, idle_seconds=0):
         if not self.is_running or self.is_paused:
             return
-            
+        elapsed = self.current_elapsed_seconds()
+        idle_seconds = min(idle_seconds, elapsed - self.current_session_seconds)
+        duration = elapsed - idle_seconds
+        idle_total = self.idle_seconds_accumulated + idle_seconds
+        status = "Idle" if idle_seconds else "Paused"
+        database.update_session_status(self.session_id, status, duration, idle_total)
         self.is_paused = True
-        # Add current chunk to total
-        self.current_session_seconds += int(time.time() - self.start_timestamp)
-        database.update_session_status(self.session_id, "Paused", self.current_session_seconds)
-        
-        # Stop current activity log
-        self._close_current_activity()
-        
-        self.status_updated.emit("Paused")
+        self.current_session_seconds = duration
+        self.idle_seconds_accumulated = idle_total
+        self._close_current_activity(idle_seconds)
+        self.status_updated.emit("Idle / Auto-paused" if idle_seconds else "Paused")
+        self._update_display()
 
     def resume_session(self):
         if not self.is_running or not self.is_paused:
             return
-            
-        self.is_paused = False
-        self.start_timestamp = time.time()
         database.update_session_status(self.session_id, "Active", self.current_session_seconds)
-        
-        # Start new activity log
+        self.start_timestamp = time.monotonic()
+        self.last_checkpoint = self.start_timestamp
+        self.is_paused = False
         self.refresh_activity()
-        
         self.status_updated.emit("Active")
 
-    def stop_session(self, note=""):
+    def stop_session(self, note="", *, finish_exam=False):
         if not self.is_running:
             return False
-            
-        if not self.is_paused:
-            # Calculate final chunk if we were active
-            self.current_session_seconds += int(time.time() - self.start_timestamp)
-            
-        end_time_iso = datetime.datetime.now().isoformat()
-        
-        # Save to DB
-        database.update_session_status(
-            self.session_id, 
-            status="Completed", 
-            duration_seconds=self.current_session_seconds, 
-            idle_seconds=self.idle_seconds_accumulated,
-            end_time=end_time_iso
-        )
-        
-        if note:
-            # Simple direct update just for the note
-            conn = database.get_connection()
-            conn.execute("UPDATE sessions SET note=? WHERE id=?", (note, self.session_id))
-            conn.commit()
-            conn.close()
-            
+        elapsed = self.current_elapsed_seconds()
         self._close_current_activity()
-        
+        database.finish_session(
+            self.session_id, elapsed, self.idle_seconds_accumulated, note, finish_exam=finish_exam
+        )
         self.tick_timer.stop()
         self.is_running = False
         self.is_paused = False
         self.session_id = None
+        self.current_session_seconds = 0
         self.time_updated.emit("00:00:00")
         self.status_updated.emit("Stopped")
         return True
 
-    def _tick(self):
-        if self.is_paused:
-            return
-            
-        current_time = time.time()
-        current_chunk_seconds = int(current_time - self.start_timestamp)
-        display_seconds = self.historical_project_seconds + self.current_session_seconds + current_chunk_seconds
-        
-        # Format HH:MM:SS
-        hours, remainder = divmod(display_seconds, 3600)
+    def _update_display(self):
+        total = self.project_total_seconds(self.project_id)
+        hours, remainder = divmod(total, 3600)
         minutes, seconds = divmod(remainder, 60)
         self.time_updated.emit(f"{hours:02d}:{minutes:02d}:{seconds:02d}")
-        
-        # Check idle
-        idle_timeout_min = int(get_setting("idle_timeout_minutes", 10))
-        idle_sec = get_idle_duration_seconds()
-        
-        if idle_sec > (idle_timeout_min * 60):
-            # Auto pause
-            self.is_paused = True
-            # We don't want to count the idle time as active time, so we subtract the idle_sec from the chunk
-            # Calculate actual active time before going idle
-            actual_active_chunk = current_chunk_seconds - int(idle_sec)
-            if actual_active_chunk < 0: actual_active_chunk = 0
-            
-            self.current_session_seconds += actual_active_chunk
-            self.idle_seconds_accumulated += int(idle_sec)
-            
-            database.update_session_status(self.session_id, "Idle", self.current_session_seconds, self.idle_seconds_accumulated)
-            self._close_current_activity()
-            
-            self.status_updated.emit("Idle / Auto-paused")
+
+    def _tick(self):
+        if not self.is_running or self.is_paused:
+            return
+        idle_timeout_min = int(get_setting("idle_timeout_minutes", "10"))
+        idle_sec = int(get_idle_duration_seconds())
+        if idle_sec >= idle_timeout_min * 60:
+            self.pause_session(idle_sec)
             self.idle_threshold_reached.emit(idle_timeout_min)
             return
-
+        if time.monotonic() - self.last_checkpoint >= 5:
+            self.checkpoint()
         self.refresh_activity()
+        self._update_display()
 
     def refresh_activity(self):
         """Apply the saved preference before asking Windows for a foreground title."""
@@ -197,10 +169,12 @@ class TrackerService(QObject):
         self.current_activity = activity
         self.focus_updated.emit(app_name or "", window_title or "", website or "")
 
-    def _close_current_activity(self):
+    def _close_current_activity(self, idle_seconds=0):
         if self.current_log_id:
-            duration = max(0, int(time.monotonic() - self.log_start_timestamp))
-            end_iso = datetime.datetime.now().isoformat()
+            observed = max(0, int(time.monotonic() - self.log_start_timestamp))
+            excluded = min(idle_seconds, observed)
+            duration = observed - excluded
+            end_iso = (datetime.datetime.now() - datetime.timedelta(seconds=excluded)).isoformat()
             database.update_activity_log_end(self.current_log_id, end_iso, duration)
             self.current_log_id = None
             self.current_activity = None
@@ -218,4 +192,3 @@ class TrackerService(QObject):
                 entry["total_seconds"] += running_seconds
                 break
         return sorted(usage, key=lambda entry: entry["total_seconds"], reverse=True)
-

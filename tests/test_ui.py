@@ -6,7 +6,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import database
 from ui.dialogs import OnboardingDialog
@@ -56,7 +56,7 @@ class UiTests(unittest.TestCase):
         database.update_session_status(session, "Completed", duration_seconds=90)
 
         window = MainWindow()
-        self.addCleanup(window.close)
+        self.addCleanup(window.deleteLater)
         beta_row = next(
             row for row in range(window.projects_table.rowCount())
             if window.projects_table.item(row, 0).data(Qt.UserRole) == projects["Beta"]
@@ -66,7 +66,30 @@ class UiTests(unittest.TestCase):
 
         self.assertEqual(window.selected_project_id, projects["Beta"])
         self.assertEqual(window.projects_table.currentRow(), beta_row)
-        self.assertEqual(window.projects_table.item(beta_row, 2).text(), "00:01:30")
+        self.assertEqual(window.projects_table.item(beta_row, 1).text(), "00:01:30")
+
+
+    def test_recording_requires_confirmation_and_stops_when_timer_pauses(self):
+        database.add_project("Screen test")
+        project_id = database.get_projects()[0]["id"]
+        window = MainWindow()
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.tracker.stop_session)
+        with mock.patch.object(window.recorder, "start") as start:
+            window.toggle_recording()
+            start.assert_not_called()
+
+            window.tracker.start_session(project_id)
+            with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+                window.toggle_recording()
+                start.assert_not_called()
+            with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                window.toggle_recording()
+                start.assert_called_once_with(window.tracker.session_id)
+
+        with mock.patch.object(window.recorder, "stop") as stop:
+            window.tracker.pause_session()
+            stop.assert_called_once()
 
 
 if __name__ == "__main__":

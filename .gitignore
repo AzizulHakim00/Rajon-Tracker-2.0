@@ -61,3 +61,8 @@ htmlcov/
 *.msixbundle
 *.appx
 *.zip
+
+# Local screen recordings
+recordings/
+*.mp4
+*.part

@@ -12,6 +12,9 @@ includes a dependency inventory. Third-party rights are not changed by this proj
 - openpyxl: MIT; https://openpyxl.readthedocs.io/
 - fpdf2: LGPL-3.0; https://github.com/py-pdf/fpdf2
 - Pillow: HPND and bundled dependency licenses; https://python-pillow.org/
+- Screen encoding uses the FFmpeg executable distributed by imageio-ffmpeg 0.6.0.
+  Project and binary-build information: https://github.com/imageio/imageio-ffmpeg
+  FFmpeg source and notices: https://ffmpeg.org/download.html
 - psutil: BSD-3-Clause; https://github.com/giampaolo/psutil
 - uharfbuzz/HarfBuzz: MIT and HarfBuzz notices; https://github.com/harfbuzz/uharfbuzz
 - fontTools: MIT; https://github.com/fonttools/fonttools

@@ -2,7 +2,7 @@
 
 Rajon Tracker is an offline Windows desktop app for tracking time on projects and exams. It stores sessions and optional activity details in a local SQLite database and exports project reports to Excel or PDF.
 
-**Version 1.1.1 release candidate · Windows 11 x64**
+**Version 1.2.0 release candidate · Windows 11 x64**
 
 ## Features
 
@@ -42,15 +42,24 @@ On first launch, enter your university or organization, or use `Independent`. Yo
 
 Enable **Settings → Activity** and start or resume a timer to save foreground app and window title information. Pause or stop ends the current activity entry. Saving the setting takes effect during an active session. Previously saved activity remains in the local database.
 
+## Screen recording
+
+1. Start a project timer on Windows, select **Record screen**, and confirm.
+2. The status bar and window title show when capture is active. Use **Stop recording** to save. Pausing or ending the timer also stops capture. Start a new recording after resuming the timer.
+3. Use **Recordings folder** to open your local videos. Files use H.264 MP4 and contain the desktop image from all visible displays. Capture has no audio.
+
+Leave the app open while it displays **Saving video**. If the encoder fails, the dashboard reports an error and you can retry. An interrupted capture may leave a `.part` file. Finalized videos have the `.mp4` extension. Existing project history is independent of those files.
+
 ## Checks and packaging
 
 Run the isolated startup check after installing dependencies.
 
 ```powershell
-.\.venv\Scripts\python.exe -B main.py --self-test
+.\.venv\Scripts\python.exe -B main.py --self-test --check-encoder
+.\.venv\Scripts\python.exe scripts/build_release.py
 ```
 
-The archive includes the Windows workflow, packaging tests, and PyInstaller specs. Completing the full test suite and automated release build requires `scripts/build_release.py` and `scripts/build_msix.py`, which are missing from the supplied source. See the [release checklist](docs/RELEASE_CHECKLIST.md) for the intended packaging steps.
+The Windows build writes a portable ZIP, per-user setup EXE, and SHA-256 checksums to `dist/`. The build smoke-tests the frozen app and verifies that its FFmpeg binary provides desktop capture and H.264 encoding. See the [release checklist](docs/RELEASE_CHECKLIST.md).
 
 ## Local data
 

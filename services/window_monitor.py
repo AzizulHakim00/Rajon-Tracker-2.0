@@ -4,13 +4,15 @@ from ctypes import wintypes
 import time
 import re
 
-user32 = ctypes.windll.user32
-kernel32 = ctypes.windll.kernel32
+windows_api = getattr(ctypes, "windll", None)
+user32 = windows_api.user32 if windows_api else None
 
 def get_active_window_info():
     """
     Returns (app_name, process_name, window_title, website_domain)
     """
+    if user32 is None:
+        return None, None, None, None
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None, None, None, None

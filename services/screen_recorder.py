@@ -1,0 +1,181 @@
+"""Explicit desktop recording using an FFmpeg child process."""
+import logging
+import sys
+import subprocess
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+import imageio_ffmpeg
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
+
+log = logging.getLogger(__name__)
+
+WINDOWS_DESKTOP = ["-f", "gdigrab", "-framerate", "15", "-draw_mouse", "1", "-i", "desktop"]
+
+
+def check_windows_encoder():
+    program = imageio_ffmpeg.get_ffmpeg_exe()
+    for flag, name in (("-devices", "gdigrab"), ("-encoders", "libx264")):
+        result = subprocess.run(
+            [program, "-hide_banner", flag], check=True, capture_output=True, text=True,
+            timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if name not in result.stdout.split():
+            raise RuntimeError(f"Screen encoder does not provide {name}.")
+
+
+class ScreenRecorder(QObject):
+    state_changed = Signal(str)
+    saved = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, directory: Path, parent=None):
+        super().__init__(parent)
+        self.directory = directory
+        self.state = "idle"
+        self._output = None
+        self._staging = None
+        self._frames = 0
+        self._progress = b""
+        self._failure = ""
+        self._job = None
+        self._process = QProcess(self)
+        self._process.started.connect(self._started)
+        self._process.readyReadStandardOutput.connect(self._read_progress)
+        self._process.readyReadStandardError.connect(self._read_errors)
+        self._process.errorOccurred.connect(self._process_error)
+        self._process.finished.connect(self._finished)
+        self._deadline = QTimer(self)
+        self._deadline.setSingleShot(True)
+        self._deadline.timeout.connect(self._timed_out)
+
+    def _set_state(self, state):
+        self.state = state
+        self.state_changed.emit(state)
+
+    def start(self, session_id, *, input_args=None):
+        if self.state != "idle":
+            return
+        try:
+            program = imageio_ffmpeg.get_ffmpeg_exe()
+            self.directory.mkdir(parents=True, exist_ok=True)
+        except (OSError, RuntimeError) as exc:
+            log.warning("Unable to initialize screen recording: %s", exc)
+            self.failed.emit("Could not start screen recording. Check FFmpeg and the recordings folder.")
+            return
+
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        name = f"session-{session_id}-{stamp}-{uuid4().hex[:8]}"
+        self._output = self.directory / f"{name}.mp4"
+        self._staging = self.directory / f"{name}.part"
+        self._frames = 0
+        self._progress = b""
+        self._failure = ""
+        args = ["-hide_banner", "-loglevel", "warning", "-nostats", "-stats_period", "0.25",
+                "-progress", "pipe:1", "-n", *(input_args or WINDOWS_DESKTOP), "-an",
+                "-vf", "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                "-pix_fmt", "yuv420p", "-crf", "25", "-threads", "2",
+                "-f", "mp4", str(self._staging)]
+        self._set_state("starting")
+        self._deadline.start(15000)
+        self._process.start(program, args)
+
+    def stop(self):
+        if self.state not in ("starting", "recording"):
+            return
+        self._set_state("saving")
+        self._deadline.start(12000)
+        if self._process.state() == QProcess.ProcessState.Running:
+            self._process.write(b"q\n")
+
+    def _started(self):
+        if sys.platform == "win32":
+            try:
+                self._guard_process()
+            except Exception as exc:
+                log.warning("Could not bind encoder to the application lifetime: %s", exc)
+                self._failure = "Windows could not isolate the screen encoder. Recording stopped."
+                self._process.kill()
+                return
+        if self.state == "saving":
+            self._process.write(b"q\n")
+
+    def _guard_process(self):
+        import win32api
+        import win32con
+        import win32job
+
+        job = win32job.CreateJobObject(None, None)
+        info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+        info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
+        process = win32api.OpenProcess(
+            win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, int(self._process.processId())
+        )
+        try:
+            win32job.AssignProcessToJobObject(job, process)
+        finally:
+            process.Close()
+        self._job = job
+
+    def _read_progress(self):
+        self._progress += bytes(self._process.readAllStandardOutput())
+        *lines, self._progress = self._progress.split(b"\n")
+        for line in lines:
+            if line.startswith(b"frame="):
+                frames = line.partition(b"=")[2].strip()
+                if frames.isdigit():
+                    self._frames = int(frames)
+        if self._frames and self.state == "starting" and not self._failure:
+            self._deadline.stop()
+            self._set_state("recording")
+
+    def _read_errors(self):
+        message = bytes(self._process.readAllStandardError()).decode("utf-8", errors="replace").strip()
+        if message:
+            log.warning("Screen encoder: %s", message[:2000])
+
+    def _timed_out(self):
+        self._failure = (
+            "The screen encoder did not receive a desktop frame."
+            if self.state == "starting" else "The screen encoder did not finish saving the video."
+        )
+        self._process.kill()
+
+    def _process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self._complete("Could not launch the screen encoder. Check the FFmpeg installation.")
+
+    def _finished(self, exit_code, exit_status):
+        self._read_progress()
+        self._read_errors()
+        failure = self._failure
+        if not failure and (exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0):
+            failure = "The screen encoder stopped unexpectedly. Check desktop access and free disk space."
+        if not failure and not self._frames:
+            failure = "No video frames were captured. Start a new recording on the unlocked desktop."
+        self._complete(failure)
+
+    def _complete(self, failure):
+        self._deadline.stop()
+        if self._job is not None:
+            self._job.Close()
+            self._job = None
+        try:
+            if failure:
+                self._staging.unlink(missing_ok=True)
+            else:
+                if self._staging.stat().st_size == 0:
+                    raise OSError("The video is empty")
+                self._staging.replace(self._output)
+        except OSError as exc:
+            log.warning("Screen recording file operation failed: %s", exc)
+            failure = failure or "Could not finalize the MP4. Check free space and folder permissions."
+
+        if failure:
+            self.failed.emit(failure)
+        else:
+            self.saved.emit(str(self._output))
+        self._set_state("idle")

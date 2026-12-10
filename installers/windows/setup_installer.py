@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import uuid
-import winreg
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -129,6 +128,8 @@ def _version() -> str:
 
 
 def register_uninstaller(paths: dict[str, Path]) -> None:
+    import winreg
+
     uninstall = paths["install_dir"] / UNINSTALL_EXE_NAME
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as key:
         values = {
@@ -170,6 +171,8 @@ def install(university_name: str = "", display_name: str = "") -> Path:
 
 
 def uninstall() -> None:
+    import winreg
+
     paths = resolve_paths()
     _ensure_not_running()
     for shortcut in (paths["app_shortcut"], paths["desktop_shortcut"], paths["uninstall_shortcut"]):

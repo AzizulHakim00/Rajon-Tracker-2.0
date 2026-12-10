@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 import sys
-from PyInstaller.utils.hooks import copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct
 
 ROOT = Path(SPECPATH)
@@ -17,8 +17,10 @@ version_info = VSVersionInfo(
         StringStruct('ProductName', APP_NAME), StringStruct('OriginalFilename', 'Rajon_Tracker.exe'),
     ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])],
 )
-datas = [(str(ROOT / 'assets'), 'assets')]
-for distribution in ('fpdf2', 'uharfbuzz', 'PySide6'):
+datas = [(str(ROOT / 'assets'), 'assets'), (str(ROOT / 'licenses'), 'licenses'),
+         (str(ROOT / 'THIRD_PARTY_NOTICES.md'), '.')]
+datas += collect_data_files('imageio_ffmpeg', includes=['binaries/*'])
+for distribution in ('fpdf2', 'uharfbuzz', 'PySide6', 'imageio-ffmpeg'):
     datas += copy_metadata(distribution)
 
 a = Analysis(
