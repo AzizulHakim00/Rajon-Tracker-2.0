@@ -39,6 +39,16 @@ jobs:
         run: python -B main.py --self-test
       - name: Build Windows packages
         run: python scripts/build_release.py
+      - name: Verify clean-profile install, reinstall and uninstall
+        run: |
+          $setup = Get-ChildItem -LiteralPath dist -Filter '*_Windows_x64_Setup.exe'
+          if (@($setup).Count -ne 1) { throw "Expected one Windows setup package" }
+          python -B scripts/smoke_windows_install.py $setup.FullName
+      - name: Probe native selected-display recording in the disposable VM
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python -B scripts/smoke_windows_capture.py
       - uses: actions/upload-artifact@v4
         with:
           name: Rajon-Tracker-Windows-QA-evidence
