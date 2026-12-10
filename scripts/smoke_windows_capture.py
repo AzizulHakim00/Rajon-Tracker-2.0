@@ -44,9 +44,25 @@ def main():
         raise RuntimeError("Use a disposable runner or explicitly request the local synthetic display test.")
     app = QApplication([])
     displays = windows_displays()
-    screens = {screen.name().casefold(): screen for screen in app.screens()}
-    if not displays or any(device.casefold() not in screens for device, _ in displays):
-        message = f"No matching native and Qt displays. Native={displays!r}, Qt={list(screens)!r}"
+    qt_screens = app.screens()
+    screens = {}
+    for device, bounds in displays:
+        match = [screen for screen in qt_screens if screen.name().casefold() == device.casefold()]
+        if not match:
+            # Some Hyper-V drivers expose a different friendly name to Qt.
+            left, top, right, bottom = bounds
+            match = [
+                screen for screen in qt_screens
+                if (screen.geometry().x(), screen.geometry().y(),
+                    round(screen.geometry().width() * screen.devicePixelRatio()),
+                    round(screen.geometry().height() * screen.devicePixelRatio()))
+                == (left, top, right - left, bottom - top)
+            ]
+        if len(match) == 1:
+            screens[device] = match[0]
+
+    if not displays or len(screens) != len(displays) or len(set(screens.values())) != len(displays):
+        message = f"No unambiguous native and Qt display mapping. Native={displays!r}, Qt={[s.name() for s in qt_screens]!r}"
         if hosted:
             print(f"::notice::{message}. Live capture not tested.", flush=True)
             return
@@ -56,7 +72,7 @@ def main():
 
     panels = []
     for (device, _), color in zip(displays, COLORS):
-        screen = screens[device.casefold()]
+        screen = screens[device]
         panel = QWidget(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         panel.winId()
         panel.windowHandle().setScreen(screen)
@@ -88,7 +104,7 @@ def main():
             timeout.timeout.connect(loop.quit)
             timeout.start(35000)
             def start_if_pattern_visible():
-                screen = screens[device.casefold()]
+                screen = screens[device]
                 rendered = screen.grabWindow(0).toImage()
                 if rendered.isNull():
                     errors.append("Windows did not provide a desktop image.")
