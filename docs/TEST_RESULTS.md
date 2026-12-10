@@ -1,5 +1,13 @@
 # Windows alpha test evidence
 
+## 2.0.0-alpha.2 rerun
+
+The smoke test found a first-run privacy defect in alpha.1. The foreground-tracking checkbox was preselected even though the SQLite default was off. Alpha.2 keeps it unchecked and verifies the default in both the UI regression and packaged startup check.
+
+The functional retest used a fresh synthetic profile. It exercised first-run acknowledgment, normal session start/pause/resume/stop with a note, exam completion, background Excel and PDF export, database backup integrity and enumeration of the host's one display. The workbook matched the selected project and persisted session duration while another project was active. Recording tests use synthetic input. Live multi-monitor capture and installation in a clean Windows account remain open.
+
+## 2.0.0-alpha.1 baseline
+
 Windows x64 build 26300, CPython 3.13 and PySide6 6.10.2. The Windows unittest suite ran 45 tests in 5.877 seconds with zero failures and zero skips. Coverage over application, UI, packaging and service modules was 65% by statement. TrackerService measured 93%, migration 80% and recorder 69%. The separate source and frozen startup checks are outside these coverage figures.
 
 - Synthetic FFmpeg tests verified H.264 decoding, YUV420p, invalid input, missing encoder, forced termination and retry.

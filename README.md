@@ -1,6 +1,6 @@
 # Rajon Tracker 2.0
 
-Rajon Tracker is an offline Windows desktop app for project timing, opt-in foreground activity, session screen recording and local Excel and PDF reports. This repository contains the **2.0.0-alpha.1** engineering preview.
+Rajon Tracker is an offline Windows desktop app for project timing, opt-in foreground activity, session screen recording and local Excel and PDF reports. This repository contains the **2.0.0-alpha.2** engineering preview.
 
 ![Rajon Tracker dashboard with synthetic projects](docs/alpha-dashboard.png)
 

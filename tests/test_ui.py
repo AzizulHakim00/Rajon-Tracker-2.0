@@ -41,6 +41,7 @@ class UiTests(unittest.TestCase):
         dialog = OnboardingDialog()
         dialog.university_input.setText("  Dhaka University  ")
         dialog.name_input.setText("  Amina  ")
+        dialog.activity_checkbox.setChecked(True)
         dialog.consent_checkbox.setChecked(True)
         dialog.accept()
 
@@ -48,6 +49,16 @@ class UiTests(unittest.TestCase):
         self.assertEqual(database.get_setting("display_name"), "Amina")
         self.assertEqual(database.get_setting("onboarding_complete"), "1")
         self.assertEqual(database.get_setting("record_activity"), "1")
+
+    def test_first_run_acknowledgment_does_not_enable_foreground_tracking(self):
+        dialog = OnboardingDialog()
+        dialog.university_input.setText("Independent")
+        self.assertFalse(dialog.activity_checkbox.isChecked())
+        dialog.consent_checkbox.setChecked(True)
+        dialog.accept()
+
+        self.assertEqual(database.get_setting("onboarding_complete"), "1")
+        self.assertEqual(database.get_setting("record_activity"), "0")
 
     def test_refresh_preserves_selected_project_and_displays_batched_total(self):
         database.add_project("Alpha")

@@ -61,6 +61,8 @@ def run_app(self_test=False, screenshot=None):
             sys.excepthook = report_unhandled
         window.show()
         if self_test:
+            if OnboardingDialog(window).activity_checkbox.isChecked():
+                raise RuntimeError("First-run foreground tracking must default to off")
             app.processEvents()
             if screenshot:
                 Path(screenshot).parent.mkdir(parents=True, exist_ok=True)

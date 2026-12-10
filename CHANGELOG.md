@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0-alpha.2
+
+- Fixed first-run onboarding so acknowledging local storage leaves foreground tracking disabled unless the user explicitly selects it.
+- Added an automated regression and a frozen startup check for the privacy default.
+
 ## 2.0.0-alpha.1
 
 - Introduced a separate 2.0 profile and explicit legacy import.

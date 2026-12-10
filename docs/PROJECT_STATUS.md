@@ -1,5 +1,9 @@
 # Project status
 
+## 2.0.0-alpha.2
+
+First-run foreground tracking now requires an explicit selection. The smoke rerun tested onboarding, productivity and exam sessions, Excel and PDF files and database backup using synthetic data. See [test results](TEST_RESULTS.md) and the draft pull request's checks.
+
 ## 2.0.0-alpha.1
 
 Development branch is feature/unified-tracking-engine. The baseline is Tracker-v2 c7b44e003097bad5cf420c66ff25da05e1d7e44c. The original hotfix at 4173b211539608648666e300d058172df4fb9b2b informed the migration, reporting and recording requirements. The Git branch tip identifies the exact current revision. Local Windows binaries were built from the application code in 39de794b132aaedc3551aa3168f18e7414d1f714.
