@@ -163,6 +163,35 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(self.foreground.call_count, 3)
         self.service.stop_session()
 
+    def test_tab_switch_is_saved_and_live_report_includes_current_tab(self):
+        from pathlib import Path
+
+        import openpyxl
+        from services.exporter import export_to_excel
+        from services.window_monitor import describe_window
+
+        self.clock.value = 1800000000
+        database.set_setting("record_activity", "1")
+        self.foreground.return_value = describe_window("msedge.exe", "ChatGPT - Microsoft Edge")
+        self.service.start_session(self.project_id)
+        self.clock.value += 6
+        self.foreground.return_value = describe_window("msedge.exe", "Library — Microsoft Edge")
+        self.service.refresh_activity()
+        self.clock.value += 4
+
+        path = Path(self.folder.name) / "tabs.xlsx"
+        export_to_excel(self.project_id, path, live_activity=self.service.live_activity(self.project_id))
+        book = openpyxl.load_workbook(path)
+        self.addCleanup(book.close)
+        logs = book["Activity Logs"]
+        self.assertEqual(logs["E9"].value, "ChatGPT — Microsoft Edge")
+        self.assertEqual(logs["H9"].value, "00:00:06")
+        self.assertEqual(logs["E10"].value, "Library — Microsoft Edge")
+        self.assertEqual(logs["H10"].value, "00:00:04")
+        self.assertNotEqual(logs["E9"].font.color.rgb, logs["E10"].font.color.rgb)
+        self.service.stop_session()
+        self.assertEqual(database.get_project_total_time(self.project_id), 10)
+
     def test_checkpointed_time_counts_once_and_survives_stop(self):
         self.service.start_session(self.project_id)
         self.clock.value += 7

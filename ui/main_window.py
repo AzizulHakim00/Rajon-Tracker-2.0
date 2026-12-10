@@ -1,5 +1,7 @@
 ﻿import os
 import datetime
+import logging
+from html import escape
 import sys
 from pathlib import Path
 
@@ -27,6 +29,7 @@ from config import APP_DATA_DIR, APP_NAME, APP_REPORT_PREFIX, APP_WINDOW_TITLE, 
 from services.exporter import export_to_excel, export_to_pdf
 from services.screen_recorder import ScreenRecorder
 from services.tracker import TrackerService
+from services.window_monitor import ai_match
 from ui.dialogs import ManageProjectsDialog, SettingsDialog
 
 
@@ -40,7 +43,7 @@ class MainWindow(QMainWindow):
         self.tracker = TrackerService()
         self.tracker.time_updated.connect(self.update_timer_display)
         self.tracker.status_updated.connect(self.update_status_display)
-        self.tracker.focus_updated.connect(self.update_focus_display)
+        self.tracker.focus_updated.connect(self.on_activity_changed)
         self.tracker.idle_threshold_reached.connect(self.handle_idle_threshold)
 
         self.recorder = ScreenRecorder(Path(APP_DATA_DIR) / "recordings", self)
@@ -58,6 +61,7 @@ class MainWindow(QMainWindow):
         self.ui_refresh_timer.timeout.connect(self.refresh_projects_table_times)
         self.ui_refresh_timer.start(5000)
 
+        self.update_activity_display()
         self.refresh_usage_table()
 
     def setup_ui(self):
@@ -200,9 +204,14 @@ class MainWindow(QMainWindow):
         self.table_header = QLabel("Project Usage Breakdown")
         self.table_header.setProperty("class", "Header")
         table_layout.addWidget(self.table_header)
+        self.activity_label = QLabel()
+        self.activity_label.setTextFormat(Qt.PlainText)
+        self.activity_label.setWordWrap(True)
+        self.activity_label.setProperty("class", "MetaText")
+        table_layout.addWidget(self.activity_label)
 
         self.usage_table = QTableWidget(0, 3)
-        self.usage_table.setHorizontalHeaderLabels(["App / Website Name", "Time Spent", "% of Total"])
+        self.usage_table.setHorizontalHeaderLabels(["Foreground app / browser tab", "Time Spent", "% of Total"])
         self.usage_table.setAlternatingRowColors(True)
         self.usage_table.setShowGrid(False)
         self.usage_table.verticalHeader().setVisible(False)
@@ -467,11 +476,30 @@ class MainWindow(QMainWindow):
         if text != "Active":
             self.recorder.stop()
         self.update_recording_controls(self.recorder.state)
+        self.update_activity_display()
         if "Idle" in text:
             self.refresh_projects_table()
 
-    def update_focus_display(self, app_name, doc_title, web_site):
-        pass
+    def on_activity_changed(self, *_):
+        self.update_activity_display()
+        self.refresh_usage_table()
+
+    def update_activity_display(self):
+        if database.get_setting("record_activity", "0") != "1":
+            text = "Activity tracking is off. Enable it in Settings → Activity."
+        elif not self.tracker.is_running:
+            text = "Activity tracking is ready. Start a project timer."
+        elif self.tracker.is_paused:
+            text = "Activity tracking is paused."
+        elif self.tracker.current_activity is None:
+            text = "Waiting for a foreground window."
+        else:
+            app, _, title, tab = self.tracker.current_activity
+            label = tab or title or app
+            status = " • AI-related title or app" if ai_match(tab or f"{label} — {app}") else ""
+            text = f"Current{status}: {label}"
+        self.activity_label.setText(text if len(text) <= 105 else text[:102] + "…")
+        self.activity_label.setToolTip(f"<span>{escape(text)}</span>")
 
     def refresh_usage_table(self):
         if not self.selected_project_id:
@@ -482,18 +510,6 @@ class MainWindow(QMainWindow):
         total_seconds = sum(item["total_seconds"] for item in data)
 
         self.usage_table.setRowCount(len(data))
-        llm_keywords = [
-            "chatgpt",
-            "grok",
-            "gemini",
-            "claude",
-            "deepseek",
-            "copilot",
-            "openai",
-            "anthropic",
-            "meta.ai",
-        ]
-
         for row, item in enumerate(data):
             name = item["name"] or "Unknown"
             secs = item["total_seconds"]
@@ -506,10 +522,10 @@ class MainWindow(QMainWindow):
             time_item = QTableWidgetItem(time_str)
             pct_item = QTableWidgetItem(pct_str)
 
-            if any(kw in name.lower() for kw in llm_keywords):
-                name_item.setForeground(QColor("red"))
-                time_item.setForeground(QColor("red"))
-                pct_item.setForeground(QColor("red"))
+            if ai_match(name):
+                name_item.setToolTip("AI-related title or app name")
+                for cell in (name_item, time_item, pct_item):
+                    cell.setForeground(QColor("#ff9b70"))
 
             self.usage_table.setItem(row, 0, name_item)
             self.usage_table.setItem(row, 1, time_item)
@@ -584,6 +600,7 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self)
         if dialog.exec():
             self.tracker.refresh_activity()
+            self.update_activity_display()
             self.refresh_usage_table()
 
     def delete_project_direct(self, project_id):
@@ -611,74 +628,40 @@ class MainWindow(QMainWindow):
             self.refresh_projects_table()
 
     def export_report(self):
-        target_project_id = None
-        if self.tracker.is_running:
-            target_project_id = self.tracker.project_id
-        elif self.selected_project_id:
-            target_project_id = self.selected_project_id
-
-        if not target_project_id:
-            QMessageBox.warning(
-                self,
-                "No Project Selected",
-                "Please select a project from the table or start a timer first to generate its report.",
-            )
-            return
-
-        proj_name = "Unknown"
-        proj = database.get_project_by_id(target_project_id)
-        if proj:
-            proj_name = proj["name"]
-
-        safe_name = "".join([c if c.isalnum() or c == " " else "_" for c in proj_name]).strip().replace(" ", "_")
-
-        default_name = f"{APP_REPORT_PREFIX}_{safe_name}_{datetime.datetime.now().strftime('%Y%m%d')}.xlsx"
-        default_path = os.path.join(os.path.expanduser("~"), "Desktop", default_name)
-
-        filepath, _ = QFileDialog.getSaveFileName(self, "Save Excel Report", default_path, "Excel Files (*.xlsx)")
-        if not filepath:
-            return
-
-        path = export_to_excel(target_project_id, filepath)
-        if path:
-            QMessageBox.information(self, "Export Successful", f"Excel Report saved to:\n{path}")
-        else:
-            QMessageBox.warning(self, "Export Failed", "Failed to generate Excel report.")
+        self.save_report("Excel", "xlsx", export_to_excel)
 
     def export_report_pdf(self):
-        target_project_id = None
-        if self.tracker.is_running:
-            target_project_id = self.tracker.project_id
-        elif self.selected_project_id:
-            target_project_id = self.selected_project_id
+        self.save_report("PDF", "pdf", export_to_pdf)
 
-        if not target_project_id:
-            QMessageBox.warning(
-                self,
-                "No Project Selected",
-                "Please select a project from the table or start a timer first to generate its PDF report.",
-            )
+    def save_report(self, label, extension, exporter):
+        target = self.tracker.project_id if self.tracker.is_running else self.selected_project_id
+        if not target:
+            QMessageBox.warning(self, "Select a project", "Choose a project before exporting a report.")
             return
 
-        proj_name = "Unknown"
-        proj = database.get_project_by_id(target_project_id)
-        if proj:
-            proj_name = proj["name"]
-
-        safe_name = "".join([c if c.isalnum() or c == " " else "_" for c in proj_name]).strip().replace(" ", "_")
-
-        default_name = f"{APP_REPORT_PREFIX}_{safe_name}_{datetime.datetime.now().strftime('%Y%m%d')}.pdf"
-        default_path = os.path.join(os.path.expanduser("~"), "Desktop", default_name)
-
-        filepath, _ = QFileDialog.getSaveFileName(self, "Save PDF Report", default_path, "PDF Files (*.pdf)")
+        project = database.get_project_by_id(target)
+        name = project["name"] if project else "Project"
+        safe_name = "".join(c if c.isalnum() or c in " _-" else "_" for c in name).strip().replace(" ", "_")
+        filename = f"{APP_REPORT_PREFIX}_{safe_name[:64]}_{datetime.datetime.now():%Y%m%d}.{extension}"
+        folder = Path(database.get_setting("export_folder", "") or APP_DATA_DIR)
+        if not folder.is_dir():
+            folder = Path(APP_DATA_DIR)
+        filepath, _ = QFileDialog.getSaveFileName(
+            self, f"Save {label} report", str(folder / filename), f"{label} Files (*.{extension})"
+        )
         if not filepath:
             return
-
-        path = export_to_pdf(target_project_id, filepath)
-        if path:
-            QMessageBox.information(self, "Export Successful", f"PDF Report saved to:\n{path}")
-        else:
-            QMessageBox.warning(self, "Export Failed", "Failed to generate PDF report.")
+        if Path(filepath).suffix.lower() != f".{extension}":
+            filepath += f".{extension}"
+        try:
+            if self.tracker.is_running and self.tracker.project_id == target:
+                self.tracker.checkpoint()
+            path = exporter(target, filepath, live_activity=self.tracker.live_activity(target))
+        except (OSError, ValueError, RuntimeError) as exc:
+            logging.getLogger(__name__).warning("Could not export %s: %s", label, exc)
+            QMessageBox.warning(self, "Report could not be saved", str(exc))
+            return
+        QMessageBox.information(self, "Report saved", f"{label} report saved to:\n{path}")
 
     def closeEvent(self, event):
         if self.closing_after_recording:

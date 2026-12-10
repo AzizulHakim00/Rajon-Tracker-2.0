@@ -6,7 +6,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 import database
 from ui.dialogs import OnboardingDialog
@@ -68,6 +68,38 @@ class UiTests(unittest.TestCase):
         self.assertEqual(window.projects_table.currentRow(), beta_row)
         self.assertEqual(window.projects_table.item(beta_row, 1).text(), "00:01:30")
 
+
+    def test_live_label_reflects_activity_preference_and_current_tab(self):
+        database.add_project("Activity test")
+        project_id = database.get_projects()[0]["id"]
+        window = MainWindow()
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.tracker.stop_session)
+        self.assertIn("off", window.activity_label.text())
+
+        database.set_setting("record_activity", "1")
+        with mock.patch("services.tracker.get_active_window_info", return_value=(
+            "Google Chrome", "chrome.exe", "ChatGPT - Google Chrome", "ChatGPT — Google Chrome"
+        )):
+            window.tracker.start_session(project_id)
+            self.assertIn("ChatGPT", window.activity_label.text())
+            self.assertIn("AI-related", window.activity_label.text())
+            database.set_setting("record_activity", "0")
+            window.tracker.refresh_activity()
+            self.assertIn("off", window.activity_label.text())
+
+    def test_export_failure_is_shown_and_filename_gets_extension(self):
+        database.add_project("Report test")
+        window = MainWindow()
+        self.addCleanup(window.deleteLater)
+        window.projects_table.selectRow(0)
+        save_path = os.path.join(self.folder.name, "report")
+        with mock.patch.object(QFileDialog, "getSaveFileName", return_value=(save_path, "")), \
+             mock.patch("ui.main_window.export_to_excel", side_effect=PermissionError("File is open")) as export, \
+             mock.patch.object(QMessageBox, "warning") as warning:
+            window.export_report()
+        self.assertEqual(export.call_args.args[1], save_path + ".xlsx")
+        warning.assert_called_once_with(window, "Report could not be saved", "File is open")
 
     def test_recording_requires_confirmation_and_stops_when_timer_pauses(self):
         database.add_project("Screen test")

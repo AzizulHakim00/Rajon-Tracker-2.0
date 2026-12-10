@@ -1,67 +1,101 @@
-import ctypes
-import psutil
-from ctypes import wintypes
-import time
+"""Foreground window titles and browser tab labels exposed by Windows."""
+import logging
 import re
+import sys
 
-windows_api = getattr(ctypes, "windll", None)
-user32 = windows_api.user32 if windows_api else None
+import psutil
+
+if sys.platform == "win32":
+    import pywintypes
+    import win32gui
+    import win32process
+    _WINDOW_ERRORS = (OSError, pywintypes.error)
+else:
+    win32gui = win32process = None
+    _WINDOW_ERRORS = (OSError,)
+
+logger = logging.getLogger(__name__)
+
+BROWSERS = {
+    "chrome": ("Google Chrome", "Chromium"),
+    "chromium": ("Chromium",),
+    "msedge": ("Microsoft Edge",),
+    "msedge_proxy": ("Microsoft Edge",),
+    "firefox": ("Mozilla Firefox", "Firefox"),
+    "brave": ("Brave",),
+    "opera": ("Opera", "Opera GX"),
+    "opera_gx": ("Opera GX", "Opera"),
+    "vivaldi": ("Vivaldi",),
+    "arc": ("Arc",),
+    "zen": ("Zen Browser", "Zen"),
+    "zen-browser": ("Zen Browser", "Zen"),
+    "waterfox": ("Waterfox",),
+    "librewolf": ("LibreWolf",),
+    "comet": ("Perplexity Comet", "Comet"),
+}
+AI_APPS = {"chatgpt": "ChatGPT", "claude": "Claude", "copilot": "Microsoft Copilot",
+           "perplexity": "Perplexity", "grok": "Grok", "deepseek": "DeepSeek"}
+_BROWSER_SEPARATOR = re.compile(r"\s+(?:-|–|—|\||·)\s+")
+_BROWSER_SUFFIXES = {suffix.casefold(): name for name, suffixes in BROWSERS.items() for suffix in suffixes}
+_AI_NAME = re.compile(
+    r"\b(?:chatgpt|openai|deepseek|perplexity|poe\.com|meta\.ai|notebooklm|mistral\.ai|"
+    r"le chat|claude ai|claude code|claude\.ai|gemini\.google\.com|google gemini|"
+    r"github copilot|microsoft copilot|copilot\.microsoft\.com|grok\.com)\b", re.IGNORECASE
+)
+_AI_LABELS = {"claude", "gemini", "copilot", "grok", "poe", "perplexity comet"}
+
+
+def ai_match(label):
+    """Identify AI-related title text without inferring how the page was used."""
+    return bool(_AI_NAME.search(label) or any(
+        part.strip().casefold() in _AI_LABELS for part in _BROWSER_SEPARATOR.split(label)
+    ))
+
+
+def describe_window(process_name, window_title):
+    process = (process_name or "").strip()
+    key = process.casefold().removesuffix(".exe")
+    title = (window_title or "").strip()
+    parts = _BROWSER_SEPARATOR.split(title)
+    suffix = parts[-1].casefold()
+    browser = BROWSERS.get(key)
+    if not browser and not process and len(parts) > 1:
+        browser = BROWSERS.get(_BROWSER_SUFFIXES.get(suffix))
+
+    if browser:
+        tab = title
+        if len(parts) > 1 and suffix in {name.casefold() for name in browser}:
+            # Preserve punctuation and meaningful separators inside the tab title.
+            tab = title[:list(_BROWSER_SEPARATOR.finditer(title))[-1].start()].strip()
+        name = browser[0]
+        label = f"{tab} — {name}" if tab and tab.casefold() != name.casefold() else name
+        return name, process or name, title, label
+    if process:
+        display_name = process[:-4] if process.casefold().endswith(".exe") else process
+        return AI_APPS.get(key, display_name.title()), process, title, ""
+    if title:
+        return "Unknown app", "Unknown", title, title
+    return None, None, None, None
+
 
 def get_active_window_info():
-    """
-    Returns (app_name, process_name, window_title, website_domain)
-    """
-    if user32 is None:
+    """Return the foreground app, process, window title, and optional tab label."""
+    if win32gui is None:
         return None, None, None, None
-    hwnd = user32.GetForegroundWindow()
-    if not hwnd:
-        return None, None, None, None
-
-    # Get window title
-    length = user32.GetWindowTextLengthW(hwnd)
-    buf = ctypes.create_unicode_buffer(length + 1)
-    user32.GetWindowTextW(hwnd, buf, length + 1)
-    window_title = buf.value
-
-    # Get process ID
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    
-    app_name = "Unknown"
-    process_name = "Unknown"
-    website_domain = ""
 
     try:
-        process = psutil.Process(pid.value)
-        process_name = process.name()
-        
-        # Friendly app name mapping
-        app_name = process_name.replace(".exe", "").title()
-        
-        # Website detection for common browsers
-        if process_name.lower() in ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe"]:
-            # Example title: "Stack Overflow - Google Chrome"
-            # Attempt to extract website from title
-            parts = window_title.split(" - ")
-            if len(parts) >= 2:
-                # The site title is usually the first part, browser name is the last
-                page_title = " - ".join(parts[:-1])
-                # Best effort to extract a plausible domain or site name from title
-                # E.g. "Something - GitHub - Google Chrome" -> "GitHub"
-                # A simple approach: use the whole page title for now if we can't be sure
-                website_domain = page_title
-            else:
-                website_domain = window_title
-                
-    except psutil.NoSuchProcess:
-        pass
-    except Exception as e:
-        print(f"Error getting process info: {e}")
+        window = win32gui.GetForegroundWindow()
+        if not window:
+            return None, None, None, None
+        title = win32gui.GetWindowText(window)
+        _, pid = win32process.GetWindowThreadProcessId(window)
+    except _WINDOW_ERRORS as exc:
+        # The foreground window can close while Windows is reading it.
+        logger.debug("Could not sample foreground window: %s", exc)
+        return None, None, None, None
 
-    return app_name, process_name, window_title, website_domain
-
-if __name__ == "__main__":
-    # Test script
-    for _ in range(5):
-        print(get_active_window_info())
-        time.sleep(2)
+    try:
+        process = psutil.Process(pid).name() if pid else ""
+    except (psutil.Error, OSError):
+        process = ""
+    return describe_window(process, title)

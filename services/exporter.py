@@ -14,7 +14,8 @@ from openpyxl.drawing.image import Image as XLImage
 import database
 from config import APP_NAME, APP_REPORT_TITLE, APP_VERSION, REPORT_LOGO_PATH, DEVELOPED_BY_TEXT
 
-AI_KEYWORDS = ('chatgpt', 'grok', 'gemini', 'claude', 'deepseek', 'copilot', 'openai', 'anthropic', 'meta.ai')
+from services.window_monitor import ai_match
+
 _CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 
@@ -41,7 +42,7 @@ def safe_pdf_text(value, max_length=None):
     return text if max_length is None else text[:max_length]
 
 
-def _snapshot(project_id):
+def _snapshot(project_id, live_activity=None):
     conn = database.get_connection()
     try:
         conn.execute('BEGIN')
@@ -50,6 +51,12 @@ def _snapshot(project_id):
             raise ValueError('The selected project no longer exists.')
         sessions = [dict(row) for row in conn.execute('SELECT * FROM sessions WHERE project_id=? ORDER BY start_time,id', (project_id,))]
         logs = [dict(row) for row in conn.execute('SELECT a.* FROM activity_logs a JOIN sessions s ON a.session_id=s.id WHERE s.project_id=? ORDER BY a.start_time,a.id', (project_id,))]
+        if live_activity:
+            log_id, elapsed = live_activity
+            for row in logs:
+                if row['id'] == log_id and row['end_time'] is None:
+                    row['duration_seconds'] = elapsed
+                    break
         settings = dict(conn.execute('SELECT key,value FROM settings').fetchall())
         return dict(project), sessions, logs, settings
     finally:
@@ -76,8 +83,8 @@ def _atomic_output(filepath, writer):
     return str(target)
 
 
-def export_to_excel(project_id, filepath):
-    project, sessions, logs, settings = _snapshot(project_id)
+def export_to_excel(project_id, filepath, *, live_activity=None):
+    project, sessions, logs, settings = _snapshot(project_id, live_activity)
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     mode = format_project_mode(project['mode'])
@@ -94,7 +101,7 @@ def export_to_excel(project_id, filepath):
         ws.append(['Name', settings.get('display_name', '')])
         ws.append(['Project', project['name'], 'Mode', mode])
         ws.append(['Generated', generated, 'Total time', format_duration_hms(total)])
-        ws.append(['Activity uses window/page titles, not verified URLs. AI keyword highlights are not proof of misconduct.'])
+        ws.append(['Activity uses window/page titles, not verified URLs. AI-related highlights are based on recorded names and titles.'])
         ws.append([])
         ws.append(headers)
         for values in rows:
@@ -119,7 +126,13 @@ def export_to_excel(project_id, filepath):
             cell.fill = PatternFill('solid', fgColor='183B65')
             cell.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
         for row in ws.iter_rows(min_row=9):
-            if any(keyword in ' '.join(str(c.value or '') for c in row).lower() for keyword in AI_KEYWORDS):
+            if title == 'Activity Summary':
+                flagged = ai_match(str(row[0].value or ''))
+            elif title == 'Activity Logs':
+                flagged = any(ai_match(str(cell.value or '')) for cell in row[1:5])
+            else:
+                flagged = False
+            if flagged:
                 for cell in row:
                     cell.font = Font(name='Calibri', size=11, color='A33F25')
         ws.sheet_properties.pageSetUpPr.fitToPage = True
@@ -200,7 +213,7 @@ class PDFReport(FPDF):
         self.set_font(self.face, size=9)
         self.set_text_color(35, 45, 60)
 
-    def report_table(self, headers, rows, widths):
+    def report_table(self, headers, rows, widths, *, highlight_activity=False):
         self.set_font(self.face, size=8)
         with self.table(col_widths=widths, line_height=5, padding=2,
                         headings_style=FontFace(emphasis='B', color=(255, 255, 255), fill_color=(24, 59, 101)),
@@ -209,7 +222,7 @@ class PDFReport(FPDF):
             for label in headers:
                 heading.cell(label)
             for values in rows:
-                flagged = any(keyword in str(values[0]).lower() for keyword in AI_KEYWORDS)
+                flagged = highlight_activity and ai_match(str(values[0]))
                 row = table.row(style=FontFace(color=(165, 60, 30)) if flagged else None)
                 for value in values:
                     text = safe_pdf_text(value)
@@ -218,8 +231,8 @@ class PDFReport(FPDF):
                     row.cell(text)
 
 
-def export_to_pdf(project_id, filepath):
-    project, sessions, logs, settings = _snapshot(project_id)
+def export_to_pdf(project_id, filepath, *, live_activity=None):
+    project, sessions, logs, settings = _snapshot(project_id, live_activity)
     pdf = PDFReport()
     pdf.add_page()
     pdf.set_font(pdf.face, 'B', 12)
@@ -247,7 +260,7 @@ def export_to_pdf(project_id, filepath):
     if summary:
         pdf.report_table(['Application / page title', 'Time', 'Share'],
                          [[name, format_duration_hms(seconds), format_percent(seconds, activity_total)] for name, seconds in summary],
-                         (190, 42, 37))
+                         (190, 42, 37), highlight_activity=True)
     else:
         pdf.cell(0, 7, 'No activity records. Activity recording may be turned off.', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     return _atomic_output(filepath, pdf.output)

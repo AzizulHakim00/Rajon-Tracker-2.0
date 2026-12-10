@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 - 2026-12-10
+
+- Show foreground app and tab status live, recognize more browser processes, and share AI title matching across the dashboard and reports.
+- Include the current foreground interval when exporting an active project.
+
 ## 1.2.0 - 2026-12-10
 
 - Add consent-based Windows desktop recording with visible recording status and local H.264 MP4 output.

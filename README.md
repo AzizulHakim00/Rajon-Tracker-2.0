@@ -2,7 +2,7 @@
 
 Rajon Tracker is an offline Windows desktop app for tracking time on projects and exams. It stores sessions and optional activity details in a local SQLite database and exports project reports to Excel or PDF.
 
-**Version 1.2.0 release candidate · Windows 11 x64**
+**Version 1.2.1 release candidate · Windows 11 x64**
 
 ## Features
 
@@ -11,7 +11,7 @@ Rajon Tracker is an offline Windows desktop app for tracking time on projects an
 - Choose whether to record the foreground application and window title during active sessions.
 - Export session history and recorded activity with your university or organization name.
 
-Browser context comes from window titles. Exam mode provides a timed workflow, and AI-related highlights reflect keyword matches in activity records.
+The dashboard shows the current foreground app or browser tab title. AI-related highlights use recorded titles and app names, such as ChatGPT, Claude, Gemini, and Perplexity Comet.
 
 ## Run on Windows
 
@@ -40,7 +40,7 @@ On first launch, enter your university or organization, or use `Independent`. Yo
 
 ## Activity recording
 
-Enable **Settings → Activity** and start or resume a timer to save foreground app and window title information. Pause or stop ends the current activity entry. Saving the setting takes effect during an active session. Previously saved activity remains in the local database.
+Enable **Settings → Activity** and start or resume a timer to save foreground app and window title information. Pause or stop ends the current activity entry. Saving the setting takes effect during an active session. Previously saved activity remains in the local database. The **Project Usage Breakdown** shows whether activity tracking is off, ready, paused, or reading a window. Switch between tabs and allow a second for the next foreground sample. Only the tab currently shown in the foreground browser is sampled. If its title gives no clue about the site, the app shows the recorded title without guessing the address.
 
 ## Screen recording
 

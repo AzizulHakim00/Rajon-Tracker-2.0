@@ -9,13 +9,13 @@ account, send telemetry, upload activity, or connect to a university server.
 - Project names, descriptions, normal/exam mode, session timestamps, active time,
   idle time, completion state, and optional session notes.
 - When activity recording is enabled and a timer is running: the foreground app's
-  process name and window title. For browsers, the title is used as page context;
+  process name and window title. For browsers, the title of the foreground tab is used as page context;
   Rajon Tracker does not inspect browser history or retrieve the actual page URL.
 - Local diagnostic logs for application errors.
 
 Window titles may contain document names, search terms, or other sensitive text.
 Window-title tracking does not record keystrokes, audio, or document contents. Idle detection asks Windows how long ago input occurred; it does not
-record the input itself. Recording stops when the timer is paused or stopped.
+record the input itself. Background tabs are outside the foreground sample. Activity recording stops when the timer is paused or stopped.
 
 ## Screen video
 

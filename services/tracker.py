@@ -179,14 +179,21 @@ class TrackerService(QObject):
             self.current_log_id = None
             self.current_activity = None
 
+    def live_activity(self, project_id):
+        if self.project_id == project_id and self.current_log_id is not None:
+            seconds = max(0, int(time.monotonic() - self.log_start_timestamp))
+            return self.current_log_id, seconds
+        return None
+
     def get_project_usage(self, project_id):
         usage = database.get_project_usage(project_id)
-        if self.project_id != project_id or self.current_activity is None:
+        live = self.live_activity(project_id)
+        if live is None:
             return usage
 
         app_name, process_name, _, website = self.current_activity
         activity_name = website or app_name or process_name
-        running_seconds = max(0, int(time.monotonic() - self.log_start_timestamp))
+        _, running_seconds = live
         for entry in usage:
             if entry["name"] == activity_name:
                 entry["total_seconds"] += running_seconds
