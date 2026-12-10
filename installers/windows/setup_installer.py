@@ -1,5 +1,6 @@
 """Per-user Windows setup for a frozen Rajon Tracker directory payload."""
 
+import argparse
 import ctypes
 import json
 import os
@@ -7,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -224,7 +226,13 @@ def _wizard() -> tuple[str, str] | None:
 
 
 def main() -> int:
-    if "--self-test" in sys.argv:
+    parser = argparse.ArgumentParser(description="Rajon Tracker Windows Setup")
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--silent", action="store_true")
+    parser.add_argument("--diagnostic-log", type=Path, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.self_test:
         with tempfile.TemporaryDirectory(prefix="rajon-setup-smoke-") as folder:
             root = Path(folder)
             paths = {"install_dir": root / "Programs" / APP_NAME, "app_data_dir": root / "Data"}
@@ -237,9 +245,9 @@ def main() -> int:
                 env=env, timeout=90,
             ).returncode
 
-    silent = "--silent" in sys.argv
+    silent = args.silent
     try:
-        if "--uninstall" in sys.argv:
+        if args.uninstall:
             uninstall()
             message = "Rajon Tracker was removed. Your data remains in Local AppData."
         else:
@@ -252,6 +260,8 @@ def main() -> int:
             ctypes.windll.user32.MessageBoxW(None, message, "Rajon Tracker Setup", 0x40)
         return 0
     except Exception as exc:
+        if args.diagnostic_log:
+            args.diagnostic_log.write_text(traceback.format_exc(), encoding="utf-8")
         if not silent:
             ctypes.windll.user32.MessageBoxW(None, str(exc), "Rajon Tracker Setup failed", 0x10)
         return 1

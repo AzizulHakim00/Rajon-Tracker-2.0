@@ -6,6 +6,7 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 import time
 import winreg
 from pathlib import Path
@@ -25,6 +26,17 @@ def registration():
 
 def run(*args):
     subprocess.run(args, check=True, timeout=180)
+
+
+def run_setup(*args):
+    with tempfile.TemporaryDirectory(prefix="rajon-setup-diagnostic-") as folder:
+        log = Path(folder) / "diagnostic.log"
+        try:
+            run(*args, "--diagnostic-log", log)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if log.is_file():
+                print(log.read_text(encoding="utf-8"), file=sys.stderr, flush=True)
+            raise
 
 
 def file_hash(path):
@@ -50,7 +62,7 @@ def main():
     print(f"Testing full per-user installation on {platform.platform()}", flush=True)
 
     setup = args.setup.resolve(strict=True)
-    run(setup, "--silent")
+    run_setup(setup, "--silent")
     install_dir = paths["install_dir"]
     app = install_dir / installer.APP_EXE_NAME
     uninstaller = install_dir / installer.UNINSTALL_EXE_NAME
@@ -65,12 +77,12 @@ def main():
     data = paths["app_data_dir"] / "qa-user-data.txt"
     data.write_text("Synthetic data retained during setup and uninstall.\n", encoding="utf-8")
     checksum = file_hash(data)
-    run(setup, "--silent")
+    run_setup(setup, "--silent")
     require(file_hash(data) == checksum and all(path.is_file() for path in links),
             "Reinstall altered profile data or removed shortcuts.")
     print("PASS reinstall with existing user data", flush=True)
 
-    run(uninstaller, "--uninstall", "--silent")
+    run_setup(uninstaller, "--uninstall", "--silent")
     deadline = time.monotonic() + 30
     while install_dir.exists() and time.monotonic() < deadline:
         time.sleep(0.25)

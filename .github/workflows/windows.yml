@@ -38,6 +38,7 @@ jobs:
       - name: Source startup check
         run: python -B main.py --self-test
       - name: Build Windows packages
+        id: package
         run: python scripts/build_release.py
       - name: Verify clean-profile install, reinstall and uninstall
         run: |
@@ -45,6 +46,7 @@ jobs:
           if (@($setup).Count -ne 1) { throw "Expected one Windows setup package" }
           python -B scripts/smoke_windows_install.py $setup.FullName
       - name: Probe native selected-display recording in the disposable VM
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         continue-on-error: true
         env:
           QT_QPA_PLATFORM: windows
