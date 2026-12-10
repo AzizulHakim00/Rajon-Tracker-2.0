@@ -1,30 +1,15 @@
-# Release checklist
+# Release gates
 
-## Automated/local verification
+Run the steps on an interactive clean Windows 11 x64 account using synthetic data. Save relevant results with the exact package filenames and SHA-256 values.
 
-- Run the complete isolated test suite and source startup self-test.
-- Build both portable ZIP and setup EXE using `scripts/build_release.py`.
-- Run the frozen app self-test; retain build hashes and QA evidence.
-- Verify the Git source set excludes personal data, credentials, build outputs,
-  and the development environment.
+1. Verify checksums, extract the portable package, and run it with network disconnected and no Python installation.
+2. Install and uninstall using Setup. Confirm Start menu and desktop shortcuts and preservation of a sample profile across reinstall.
+3. Use both legacy migration paths on copied data and compare project counts, IDs, session totals and recording paths. Rehearse backup recovery in another profile.
+4. Run a productivity and exam session with pause, resume, manual start, interruption, sleep and recovery. Compare session, project and report time.
+5. Test keyboard focus and resizing at 100%, 125%, 150% and 200% scaling. Test English and Bangla project names and report output.
+6. Use two displays with distinct test content. Confirm only the selected display appears in playback, including negative monitor offsets and mixed DPI. Try hotplug, lock screen, sleep, low space, stop, cancel and closing during finalization.
+7. Open Excel and PDF exports, check pagination, totals and opt-in activity details, and verify that exports for a selected project cannot switch to the active project.
+8. Complete the native dependency and FFmpeg license/security review, confirming corresponding source and inherited branding rights. Obtain the application licensing and release authorization.
+9. Verify GitHub checks for the exact release revision before creating a release. Document unsigned status or verified signing details accurately.
 
-## Owner/distribution checks before publication
-
-- Supply the legal publisher identity, app ownership/branding rights, public support
-  contact, and a publicly hosted privacy-policy URL.
-- Decide and add the source-code license. No permission to relicense the owner's
-  existing source/assets has been assumed. Publishing on GitHub alone grants no
-  general license to reuse the code.
-- Review included third-party notices and satisfy the applicable license terms.
-- Sign public direct-download executables with the publisher's trusted certificate.
-  Unsigned local builds can trigger Windows SmartScreen.
-- For Store: reserve the app name, use the exact Partner Center identity, install
-  Windows SDK packaging/certification tools, build MSIX, run certification tests,
-  complete listing/support/privacy/age-rating fields, and submit for review.
-- Test on a clean Windows 11 x64 machine: install, upgrade without data loss,
-  university setup, keyboard/high-DPI UI, pause/idle/sleep/recovery, Unicode reports,
-  uninstall while keeping data, and reinstall. Do not substitute unit tests for a
-  clean-machine installer and Microsoft Store certification run.
-
-The build can prepare release candidates; it cannot assign a publisher identity,
-create a signing certificate, accept legal declarations, or guarantee certification.
+Keep the alpha binaries as local QA files pending release gates. This checklist does not confer compatibility, certification or distribution approval.

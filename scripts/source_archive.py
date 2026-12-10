@@ -38,5 +38,5 @@ if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root))
     from config import APP_VERSION
-    result = build_source_archive(root, root / 'dist' / f'Rajon_Tracker-{APP_VERSION}-source.zip')
+    result = build_source_archive(root, root / 'dist' / f'Rajon_Tracker_{APP_VERSION}_Source.zip')
     print(result)

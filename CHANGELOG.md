@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.0-alpha.3
+
+- Clarified the setup wizard's foreground tracking disclosure.
+- Added diagnostics for unattended installation and uninstall.
+- Added disposable Windows installer lifecycle checks, native synthetic display capture, and a regression for signed monitor offsets.
+
+## 2.0.0-alpha.2
+
+- Fixed first-run onboarding so acknowledging local storage leaves foreground tracking disabled unless the user explicitly selects it.
+- Added an automated regression and a frozen startup check for the privacy default.
+
+## 2.0.0-alpha.1
+
+- Introduced a separate 2.0 profile and explicit legacy import.
+- Corrected monotonic idle accounting across foreground activity segments.
+- Scoped consent-based recording to a selected display and validated staged output.
+- Moved report rendering to a background worker and honored the selected project.
+- Added Windows alpha packaging and verification checks.
+
 ## 1.2.1 - 2026-12-10
 
 - Show foreground app and tab status live, recognize more browser processes, and share AI title matching across the dashboard and reports.

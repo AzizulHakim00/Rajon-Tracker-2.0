@@ -20,13 +20,13 @@ record the input itself. Background tabs are outside the foreground sample. Acti
 ## Screen video
 
 Screen video requires your explicit confirmation each time you start it. It records
-the visible desktop across your displays, including anything that appears on screen.
+the visible content on the display you select, including anything that appears on it.
 The status bar and window title show when video capture is active. Capture stops
 when you stop the recording, pause the timer, or finish the session. Resuming the
 timer requires a new confirmation to begin recording again.
 
 The video contains no audio and is saved under
-`%LOCALAPPDATA%\Rajon Tracker\recordings` as an MP4. **Recordings folder** opens that
+`%LOCALAPPDATA%\Rajon Tracker 2.0\recordings` as an MP4. **Recordings folder** opens that
 location. You can delete videos there. They are separate from database backups and
 session reports.
 
@@ -41,7 +41,7 @@ heuristics, not proof of use or misconduct.
 
 ## Storage and retention
 
-Data is stored in `%LOCALAPPDATA%\Rajon Tracker\rajon_tracker.db` and is not
+Data is stored in `%LOCALAPPDATA%\Rajon Tracker 2.0\rajon_tracker.db` and is not
 encrypted by the application. Protect your Windows account and backups. Diagnostic
 logs rotate under the `logs` subfolder. Your projects stay until you erase the local data;
 upgrades and uninstall preserve them. After closing the app, you may remove the

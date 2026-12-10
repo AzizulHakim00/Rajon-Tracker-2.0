@@ -1,12 +1,12 @@
 ﻿import os
 import datetime
-import logging
+import sqlite3
 from html import escape
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -26,8 +26,9 @@ from PySide6.QtWidgets import (
 
 import database
 from config import APP_DATA_DIR, APP_NAME, APP_REPORT_PREFIX, APP_WINDOW_TITLE, DEVELOPED_BY_TEXT
-from services.exporter import export_to_excel, export_to_pdf
-from services.screen_recorder import ScreenRecorder
+from services.exporter import export_to_excel, export_to_pdf, report_snapshot
+from services.export_worker import ExportWorker
+from services.screen_recorder import ScreenRecorder, windows_displays
 from services.tracker import TrackerService
 from services.window_monitor import ai_match
 from ui.dialogs import ManageProjectsDialog, SettingsDialog
@@ -50,7 +51,14 @@ class MainWindow(QMainWindow):
         self.recorder.state_changed.connect(self.update_recording_controls)
         self.recorder.saved.connect(self.recording_saved)
         self.recorder.failed.connect(self.recording_failed)
+        app = QGuiApplication.instance()
+        app.screenAdded.connect(self._watch_screen)
+        app.screenRemoved.connect(self.recorder.abort_for_display_change)
+        for screen in app.screens():
+            self._watch_screen(screen)
         self.closing_after_recording = False
+        self.export_thread = None
+        self.export_worker = None
         self.selected_project_id = None
         self.setup_ui()
         self.update_recording_controls(self.recorder.state)
@@ -550,19 +558,42 @@ class MainWindow(QMainWindow):
         d.exec()
         self.refresh_projects_table()
 
+    def _watch_screen(self, screen):
+        screen.geometryChanged.connect(self.recorder.abort_for_display_change)
+        screen.logicalDotsPerInchChanged.connect(self.recorder.abort_for_display_change)
+        self.recorder.abort_for_display_change()
+
     def toggle_recording(self):
         if self.recorder.state in ("starting", "recording"):
             self.recorder.stop()
             return
         if self.recorder.state != "idle" or not self.tracker.is_running or self.tracker.is_paused:
             return
+        session_id = self.tracker.session_id
+        try:
+            displays = windows_displays()
+        except (OSError, ImportError) as exc:
+            self.recording_failed(str(exc))
+            return
+        choices = [f"Display {index} ({name.rsplit(chr(92), 1)[-1]})"
+                   for index, (name, _) in enumerate(displays, 1)]
+        if not choices:
+            self.recording_failed("Windows did not report any displays.")
+            return
+        choice, accepted = QInputDialog.getItem(
+            self, "Choose a display", "Display to record", choices, editable=False
+        )
+        if not accepted:
+            return
         consent = QMessageBox.question(
-            self, "Record desktop", "Record all visible screens for this session? "
-            "The video is saved locally. You can stop recording at any time.",
+            self, "Record selected display", f"Record {choice} for this session? "
+            "Visible content on this display will be saved locally without audio. "
+            "You can stop recording at any time.",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
-        if consent == QMessageBox.Yes and self.tracker.is_running and not self.tracker.is_paused:
-            self.recorder.start(self.tracker.session_id)
+        if (consent == QMessageBox.Yes and self.tracker.is_running and not self.tracker.is_paused
+                and self.tracker.session_id == session_id):
+            self.recorder.start(session_id, display=displays[choices.index(choice)])
 
     def update_recording_controls(self, state):
         can_start = sys.platform == "win32" and self.tracker.is_running and not self.tracker.is_paused
@@ -578,7 +609,7 @@ class MainWindow(QMainWindow):
         self.recording_indicator.setText(indicator)
         self.recording_indicator.setStyleSheet("color: #ff6565;" if state == "recording" else "")
         self.setWindowTitle(f"{indicator} | {APP_WINDOW_TITLE}" if indicator else APP_WINDOW_TITLE)
-        self.record_button.setToolTip("Start a timer to record the desktop on Windows.")
+        self.record_button.setToolTip("Start a session, then choose a display to record.")
         if state == "idle" and self.closing_after_recording:
             QTimer.singleShot(0, self.close)
 
@@ -605,7 +636,7 @@ class MainWindow(QMainWindow):
 
     def delete_project_direct(self, project_id):
         if self.tracker.is_running and self.tracker.project_id == project_id:
-            QMessageBox.warning(self, "Warning", "Please stop the tracker before deleting this project.")
+            QMessageBox.warning(self, "Warning", "Stop the tracker before archiving this project.")
             return
 
         proj = database.get_project_by_id(project_id)
@@ -614,8 +645,8 @@ class MainWindow(QMainWindow):
 
         reply = QMessageBox.question(
             self,
-            "Confirm Delete",
-            f"Are you sure you want to PERMANENTLY delete '{proj['name']}' and all its tracked time/data?",
+            "Archive project",
+            f"Archive '{proj['name']}'? Sessions and associated files are preserved.",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -634,7 +665,12 @@ class MainWindow(QMainWindow):
         self.save_report("PDF", "pdf", export_to_pdf)
 
     def save_report(self, label, extension, exporter):
-        target = self.tracker.project_id if self.tracker.is_running else self.selected_project_id
+        if self.export_thread is not None:
+            self.statusBar().showMessage("A report is already being generated.")
+            return
+        target = self.selected_project_id
+        if target is None and self.tracker.is_running:
+            target = self.tracker.project_id
         if not target:
             QMessageBox.warning(self, "Select a project", "Choose a project before exporting a report.")
             return
@@ -647,40 +683,68 @@ class MainWindow(QMainWindow):
         if not folder.is_dir():
             folder = Path(APP_DATA_DIR)
         filepath, _ = QFileDialog.getSaveFileName(
-            self, f"Save {label} report", str(folder / filename), f"{label} Files (*.{extension})"
+            self, f"Save {label} report", str(folder / filename), f"{label} Files (*.{extension})",
+            options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if not filepath:
             return
         if Path(filepath).suffix.lower() != f".{extension}":
             filepath += f".{extension}"
+        overwrite = Path(filepath).exists()
+        if overwrite and QMessageBox.question(
+            self, "Replace report", "A file already exists at this location. Replace it?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        include_activity = QMessageBox.question(
+            self, "Report privacy", "Include foreground activity and window titles in this report?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) == QMessageBox.Yes
         try:
             if self.tracker.is_running and self.tracker.project_id == target:
                 self.tracker.checkpoint()
-            path = exporter(target, filepath, live_activity=self.tracker.live_activity(target))
-        except (OSError, ValueError, RuntimeError) as exc:
-            logging.getLogger(__name__).warning("Could not export %s: %s", label, exc)
-            QMessageBox.warning(self, "Report could not be saved", str(exc))
+            snapshot = report_snapshot(target, self.tracker.live_activity(target), include_activity=include_activity)
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+            self._report_completed("", str(exc))
             return
-        QMessageBox.information(self, "Report saved", f"{label} report saved to:\n{path}")
+
+        thread = QThread(self)
+        worker = ExportWorker(exporter, target, filepath, snapshot, overwrite)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.completed.connect(self._report_completed)
+        worker.completed.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._report_thread_finished)
+        thread.finished.connect(thread.deleteLater)
+        self.export_thread = thread
+        self.export_worker = worker
+        self.statusBar().showMessage(f"Generating {label} report...")
+        thread.start()
+
+    def _report_completed(self, path, error):
+        if error:
+            self.statusBar().showMessage("Report export failed.", 10000)
+            QMessageBox.warning(self, "Report could not be saved", error)
+        else:
+            self.statusBar().showMessage(f"Report saved to {path}", 15000)
+
+    def _report_thread_finished(self):
+        self.export_thread = None
+        self.export_worker = None
 
     def closeEvent(self, event):
+        if self.export_thread is not None:
+            self.statusBar().showMessage("Wait for the report to finish saving before closing.")
+            event.ignore()
+            return
+
         if self.closing_after_recording:
             if self.recorder.state == "idle":
                 event.accept()
             else:
                 event.ignore()
             return
-
-        if self.tracker.is_running:
-            current_project = database.get_project_by_id(self.tracker.project_id)
-            if self.is_exam_project(current_project):
-                QMessageBox.warning(
-                    self,
-                    "Exam Session Active",
-                    "Finish the exam before closing the application. Exam sessions cannot be stopped by quitting.",
-                )
-                event.ignore()
-                return
 
         reply = QMessageBox.question(
             self,

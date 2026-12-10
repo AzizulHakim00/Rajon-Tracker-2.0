@@ -1,5 +1,6 @@
 """Per-user Windows setup for a frozen Rajon Tracker directory payload."""
 
+import argparse
 import ctypes
 import json
 import os
@@ -7,14 +8,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
 
-APP_NAME = "Rajon Tracker"
+APP_NAME = "Rajon Tracker 2.0"
 APP_EXE_NAME = "Rajon_Tracker.exe"
 UNINSTALL_EXE_NAME = "Rajon_Tracker_Uninstall.exe"
-UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Rajon Tracker"
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Rajon Tracker 2.0"
 
 
 def bundle_dir() -> Path:
@@ -135,7 +137,6 @@ def register_uninstaller(paths: dict[str, Path]) -> None:
         values = {
             "DisplayName": APP_NAME,
             "DisplayVersion": _version(),
-            "Publisher": "Rajon Tracker",
             "InstallLocation": str(paths["install_dir"]),
             "DisplayIcon": str(paths["install_dir"] / APP_EXE_NAME),
             "UninstallString": f'"{uninstall}" --uninstall',
@@ -200,7 +201,7 @@ def _wizard() -> tuple[str, str] | None:
     frame = ttk.Frame(root, padding=24)
     frame.grid()
     ttk.Label(frame, text="Install Rajon Tracker", font=("Segoe UI", 16, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
-    ttk.Label(frame, text="During active sessions, this app records foreground application and window titles.\nData stays on this computer; review the privacy policy before use.", wraplength=450).grid(row=1, column=0, columnspan=2, pady=(12, 18), sticky="w")
+    ttk.Label(frame, text="Foreground activity tracking is off by default.\nIf you enable it in Rajon Tracker, activity stays on this computer.", wraplength=450).grid(row=1, column=0, columnspan=2, pady=(12, 18), sticky="w")
     university = tk.StringVar()
     name = tk.StringVar()
     ttk.Label(frame, text="University (required)").grid(row=2, column=0, sticky="w")
@@ -225,9 +226,28 @@ def _wizard() -> tuple[str, str] | None:
 
 
 def main() -> int:
-    silent = "--silent" in sys.argv
+    parser = argparse.ArgumentParser(description="Rajon Tracker Windows Setup")
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--uninstall", action="store_true")
+    parser.add_argument("--silent", action="store_true")
+    parser.add_argument("--diagnostic-log", type=Path, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.self_test:
+        with tempfile.TemporaryDirectory(prefix="rajon-setup-smoke-") as folder:
+            root = Path(folder)
+            paths = {"install_dir": root / "Programs" / APP_NAME, "app_data_dir": root / "Data"}
+            install_payload(bundle_dir() / "payload.zip", paths)
+            # Do not pass the onefile bootloader's extraction directory to another frozen app.
+            env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+            return subprocess.run(
+                [paths["install_dir"] / APP_EXE_NAME, "--self-test", "--check-encoder",
+                 "--diagnostic-log", root / "startup.log"],
+                env=env, timeout=90,
+            ).returncode
+
+    silent = args.silent
     try:
-        if "--uninstall" in sys.argv:
+        if args.uninstall:
             uninstall()
             message = "Rajon Tracker was removed. Your data remains in Local AppData."
         else:
@@ -240,6 +260,8 @@ def main() -> int:
             ctypes.windll.user32.MessageBoxW(None, message, "Rajon Tracker Setup", 0x40)
         return 0
     except Exception as exc:
+        if args.diagnostic_log:
+            args.diagnostic_log.write_text(traceback.format_exc(), encoding="utf-8")
         if not silent:
             ctypes.windll.user32.MessageBoxW(None, str(exc), "Rajon Tracker Setup failed", 0x10)
         return 1

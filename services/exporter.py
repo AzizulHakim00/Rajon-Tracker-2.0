@@ -12,6 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.drawing.image import Image as XLImage
 
 import database
+from services.migration import publish_new_file
 from config import APP_NAME, APP_REPORT_TITLE, APP_VERSION, REPORT_LOGO_PATH, DEVELOPED_BY_TEXT
 
 from services.window_monitor import ai_match
@@ -42,7 +43,7 @@ def safe_pdf_text(value, max_length=None):
     return text if max_length is None else text[:max_length]
 
 
-def _snapshot(project_id, live_activity=None):
+def report_snapshot(project_id, live_activity=None, *, include_activity=True):
     conn = database.get_connection()
     try:
         conn.execute('BEGIN')
@@ -51,6 +52,8 @@ def _snapshot(project_id, live_activity=None):
             raise ValueError('The selected project no longer exists.')
         sessions = [dict(row) for row in conn.execute('SELECT * FROM sessions WHERE project_id=? ORDER BY start_time,id', (project_id,))]
         logs = [dict(row) for row in conn.execute('SELECT a.* FROM activity_logs a JOIN sessions s ON a.session_id=s.id WHERE s.project_id=? ORDER BY a.start_time,a.id', (project_id,))]
+        if not include_activity:
+            logs = []
         if live_activity:
             log_id, elapsed = live_activity
             for row in logs:
@@ -71,20 +74,23 @@ def _summary(logs):
     return sorted(totals.items(), key=lambda pair: (-pair[1], pair[0]))
 
 
-def _atomic_output(filepath, writer):
+def _atomic_output(filepath, writer, *, overwrite=True):
     target = Path(filepath)
     with tempfile.NamedTemporaryFile(prefix='.rajon-', suffix=target.suffix, dir=target.parent, delete=False) as handle:
         temporary = Path(handle.name)
     try:
         writer(str(temporary))
-        os.replace(temporary, target)
+        if overwrite:
+            os.replace(temporary, target)
+        else:
+            publish_new_file(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
     return str(target)
 
 
-def export_to_excel(project_id, filepath, *, live_activity=None):
-    project, sessions, logs, settings = _snapshot(project_id, live_activity)
+def export_to_excel(project_id, filepath, *, live_activity=None, snapshot=None, overwrite=True):
+    project, sessions, logs, settings = snapshot or report_snapshot(project_id, live_activity)
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     mode = format_project_mode(project['mode'])
@@ -156,7 +162,7 @@ def export_to_excel(project_id, filepath, *, live_activity=None):
             format_iso_datetime(r['start_time']), format_iso_datetime(r['end_time']), format_duration_hms(r['duration_seconds'])] for r in logs],
           [12, 24, 24, 65, 50, 23, 23, 16])
     try:
-        return _atomic_output(filepath, wb.save)
+        return _atomic_output(filepath, wb.save, overwrite=overwrite)
     finally:
         wb.close()
 
@@ -227,12 +233,12 @@ class PDFReport(FPDF):
                 for value in values:
                     text = safe_pdf_text(value)
                     if len(text) > 450:
-                        text = text[:447] + '…'
+                        text = text[:447] + '\u2026'
                     row.cell(text)
 
 
-def export_to_pdf(project_id, filepath, *, live_activity=None):
-    project, sessions, logs, settings = _snapshot(project_id, live_activity)
+def export_to_pdf(project_id, filepath, *, live_activity=None, snapshot=None, overwrite=True):
+    project, sessions, logs, settings = snapshot or report_snapshot(project_id, live_activity)
     pdf = PDFReport()
     pdf.add_page()
     pdf.set_font(pdf.face, 'B', 12)
@@ -263,4 +269,4 @@ def export_to_pdf(project_id, filepath, *, live_activity=None):
                          (190, 42, 37), highlight_activity=True)
     else:
         pdf.cell(0, 7, 'No activity records. Activity recording may be turned off.', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    return _atomic_output(filepath, pdf.output)
+    return _atomic_output(filepath, pdf.output, overwrite=overwrite)

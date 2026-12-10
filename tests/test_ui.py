@@ -1,12 +1,13 @@
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 
 import database
 from ui.dialogs import OnboardingDialog
@@ -40,6 +41,7 @@ class UiTests(unittest.TestCase):
         dialog = OnboardingDialog()
         dialog.university_input.setText("  Dhaka University  ")
         dialog.name_input.setText("  Amina  ")
+        dialog.activity_checkbox.setChecked(True)
         dialog.consent_checkbox.setChecked(True)
         dialog.accept()
 
@@ -47,6 +49,16 @@ class UiTests(unittest.TestCase):
         self.assertEqual(database.get_setting("display_name"), "Amina")
         self.assertEqual(database.get_setting("onboarding_complete"), "1")
         self.assertEqual(database.get_setting("record_activity"), "1")
+
+    def test_first_run_acknowledgment_does_not_enable_foreground_tracking(self):
+        dialog = OnboardingDialog()
+        dialog.university_input.setText("Independent")
+        self.assertFalse(dialog.activity_checkbox.isChecked())
+        dialog.consent_checkbox.setChecked(True)
+        dialog.accept()
+
+        self.assertEqual(database.get_setting("onboarding_complete"), "1")
+        self.assertEqual(database.get_setting("record_activity"), "0")
 
     def test_refresh_preserves_selected_project_and_displays_batched_total(self):
         database.add_project("Alpha")
@@ -89,16 +101,29 @@ class UiTests(unittest.TestCase):
             self.assertIn("off", window.activity_label.text())
 
     def test_export_failure_is_shown_and_filename_gets_extension(self):
+        database.add_project("A running project")
         database.add_project("Report test")
         window = MainWindow()
         self.addCleanup(window.deleteLater)
-        window.projects_table.selectRow(0)
+        running_id = database.get_projects()[0]["id"]
+        window.tracker.start_session(running_id)
+        self.addCleanup(window.tracker.stop_session)
+        window.projects_table.selectRow(1)
+        selected_id = window.selected_project_id
+        self.assertNotEqual(selected_id, running_id)
         save_path = os.path.join(self.folder.name, "report")
         with mock.patch.object(QFileDialog, "getSaveFileName", return_value=(save_path, "")), \
+             mock.patch.object(QMessageBox, "question", return_value=QMessageBox.No), \
              mock.patch("ui.main_window.export_to_excel", side_effect=PermissionError("File is open")) as export, \
              mock.patch.object(QMessageBox, "warning") as warning:
             window.export_report()
-        self.assertEqual(export.call_args.args[1], save_path + ".xlsx")
+            deadline = time.monotonic() + 5
+            while window.export_thread is not None and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.assertIsNone(window.export_thread)
+        self.assertEqual(export.call_args.args, (selected_id, save_path + ".xlsx"))
+        self.assertEqual(export.call_args.kwargs["snapshot"][2], [])
         warning.assert_called_once_with(window, "Report could not be saved", "File is open")
 
     def test_recording_requires_confirmation_and_stops_when_timer_pauses(self):
@@ -107,7 +132,10 @@ class UiTests(unittest.TestCase):
         window = MainWindow()
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.tracker.stop_session)
-        with mock.patch.object(window.recorder, "start") as start:
+        display = ("Test", (0, 0, 800, 600))
+        with mock.patch.object(window.recorder, "start") as start, \
+             mock.patch("ui.main_window.windows_displays", return_value=[display]), \
+             mock.patch.object(QInputDialog, "getItem", return_value=("Display 1 (Test)", True)):
             window.toggle_recording()
             start.assert_not_called()
 
@@ -117,7 +145,7 @@ class UiTests(unittest.TestCase):
                 start.assert_not_called()
             with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
                 window.toggle_recording()
-                start.assert_called_once_with(window.tracker.session_id)
+                start.assert_called_once_with(window.tracker.session_id, display=display)
 
         with mock.patch.object(window.recorder, "stop") as stop:
             window.tracker.pause_session()

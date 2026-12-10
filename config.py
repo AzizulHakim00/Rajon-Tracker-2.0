@@ -4,14 +4,14 @@ import sys
 from pathlib import Path
 
 BASE_DIR = str(Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)))
-APP_VERSION = "1.2.1"
-APP_NAME = "Rajon Tracker"
+APP_VERSION = "2.0.0-alpha.3"
+APP_NAME = "Rajon Tracker 2.0"
 APP_DISPLAY_NAME = "Rajon Tracker - Workflow & Time Tracker"
 APP_WINDOW_TITLE = f"Rajon Tracker {APP_VERSION} - Workflow & Time Tracker Dashboard"
 APP_REPORT_TITLE = "Rajon Tracker Usage Report"
 APP_REPORT_PREFIX = "Rajon_Tracker"
 APP_EXECUTABLE_NAME = "Rajon_Tracker"
-APP_ID = "rajon.tracker.1.0"
+APP_ID = "rajon.tracker.2.0"
 DEVELOPED_BY_TEXT = (
     "Developed by: Security & Automated Digital Forensics using Artificial "
     "Intelligence Research and Beyond Lab"

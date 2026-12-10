@@ -11,6 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,17 +20,42 @@ jobs:
           cache: pip
       - name: Install locked dependencies
         run: python -m pip install -r requirements-lock.txt
+      - name: Install verification tooling
+        run: python -m pip install coverage==7.18.0 ruff==0.17.6 pip-audit==2.10.1
+      - name: Check syntax and unresolved names
+        run: python -m ruff check --select E9,F63,F7,F82 .
+      - name: Audit locked dependencies and generate SBOM
+        run: python -m pip_audit -r requirements-lock.txt --no-deps --disable-pip -f cyclonedx-json -o dependency-audit.json
       - name: Regression tests
         env:
           QT_QPA_PLATFORM: offscreen
           RAJON_TRACKER_DATA_DIR: ${{ runner.temp }}\rajon-tests
-        run: python -B -m unittest discover -s tests -v
+        run: |
+          python -B -m coverage run --source=. --omit='tests/*,.venv/*,*/pyscript,*/shibokensupport/*' -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m coverage report --include='*/database.py,*/main.py,*/config.py,*/services/*,*/ui/*,*/scripts/*,*/installers/*'
+          python -m coverage xml --include='*/database.py,*/main.py,*/config.py,*/services/*,*/ui/*,*/scripts/*,*/installers/*'
       - name: Source startup check
         run: python -B main.py --self-test
       - name: Build Windows packages
+        id: package
         run: python scripts/build_release.py
+      - name: Verify clean-profile install, reinstall and uninstall
+        run: |
+          $setup = Get-ChildItem -LiteralPath dist -Filter '*_Windows_x64_Setup.exe'
+          if (@($setup).Count -ne 1) { throw "Expected one Windows setup package" }
+          python -B scripts/smoke_windows_install.py $setup.FullName
+      - name: Probe native selected-display recording in the disposable VM
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python -B scripts/smoke_windows_capture.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Rajon-Tracker-Windows
-          path: dist/*
+          name: Rajon-Tracker-Windows-QA-evidence
+          path: |
+            dist/*SHA256SUMS.txt
+            coverage.xml
+            dependency-audit.json
           if-no-files-found: error

@@ -9,7 +9,7 @@ import imageio_ffmpeg
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
-from services.screen_recorder import ScreenRecorder
+from services.screen_recorder import ScreenRecorder, selected_display_input
 
 SYNTHETIC = ["-re", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=15"]
 
@@ -53,6 +53,12 @@ class ScreenRecorderTests(unittest.TestCase):
             self.assertEqual(self.recorder.state, "idle", self.errors)
         finally:
             self.recorder.state_changed.disconnect(on_state)
+
+    def test_secondary_display_arguments_keep_signed_offsets_and_display_bounds(self):
+        args = selected_display_input((-2560, -240, 0, 1200))
+        self.assertEqual(args[args.index("-offset_x") + 1], "-2560")
+        self.assertEqual(args[args.index("-offset_y") + 1], "-240")
+        self.assertEqual(args[args.index("-video_size") + 1], "2560x1440")
 
     def test_mp4_is_saved_and_decodes_after_graceful_stop(self):
         self.run_capture(SYNTHETIC)

@@ -49,7 +49,7 @@ class OnboardingDialog(QDialog):
         layout.addWidget(card)
         layout.addWidget(_label("During a timer, Rajon Tracker can record the foreground app and window title for activity reports. Idle time pauses automatically. Nothing is uploaded."))
         self.activity_checkbox = QCheckBox("Record foreground activity during sessions")
-        self.activity_checkbox.setChecked(True)
+        self.activity_checkbox.setChecked(False)
         layout.addWidget(self.activity_checkbox)
         self.consent_checkbox = QCheckBox("I understand that this information is stored locally")
         layout.addWidget(self.consent_checkbox)

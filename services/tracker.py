@@ -32,7 +32,7 @@ class TrackerService(QObject):
         # Activity logging
         self.current_log_id = None
         self.current_activity = None
-        self.log_start_timestamp = 0
+        self.log_start_offset = 0
 
         # Qt timer for ticking every second
         self.tick_timer = QTimer(self)
@@ -74,7 +74,7 @@ class TrackerService(QObject):
     def checkpoint(self):
         elapsed = self.current_elapsed_seconds()
         if self.is_running and not self.is_paused:
-            database.update_session_status(self.session_id, "Active", elapsed, self.idle_seconds_accumulated)
+            database.checkpoint_session(self.session_id, elapsed, self.idle_seconds_accumulated, self.current_log_id)
             self.last_checkpoint = time.monotonic()
         return elapsed
 
@@ -82,15 +82,17 @@ class TrackerService(QObject):
         if not self.is_running or self.is_paused:
             return
         elapsed = self.current_elapsed_seconds()
-        idle_seconds = min(idle_seconds, elapsed - self.current_session_seconds)
+        idle_seconds = max(0, min(idle_seconds, elapsed - self.current_session_seconds))
         duration = elapsed - idle_seconds
         idle_total = self.idle_seconds_accumulated + idle_seconds
         status = "Idle" if idle_seconds else "Paused"
-        database.update_session_status(self.session_id, status, duration, idle_total)
+        database.pause_tracked_session(self.session_id, elapsed, duration, idle_total, status)
         self.is_paused = True
         self.current_session_seconds = duration
         self.idle_seconds_accumulated = idle_total
-        self._close_current_activity(idle_seconds)
+        self.current_log_id = None
+        self.current_activity = None
+        self.focus_updated.emit("", "", "")
         self.status_updated.emit("Idle / Auto-paused" if idle_seconds else "Paused")
         self._update_display()
 
@@ -122,7 +124,7 @@ class TrackerService(QObject):
         return True
 
     def _update_display(self):
-        total = self.project_total_seconds(self.project_id)
+        total = self.current_elapsed_seconds()
         hours, remainder = divmod(total, 3600)
         minutes, seconds = divmod(remainder, 60)
         self.time_updated.emit(f"{hours:02d}:{minutes:02d}:{seconds:02d}")
@@ -130,8 +132,11 @@ class TrackerService(QObject):
     def _tick(self):
         if not self.is_running or self.is_paused:
             return
-        idle_timeout_min = int(get_setting("idle_timeout_minutes", "10"))
-        idle_sec = int(get_idle_duration_seconds())
+        try:
+            idle_timeout_min = max(1, min(120, int(get_setting("idle_timeout_minutes", "10"))))
+        except (TypeError, ValueError):
+            idle_timeout_min = 10
+        idle_sec = min(int(get_idle_duration_seconds()), self.current_elapsed_seconds() - self.current_session_seconds)
         if idle_sec >= idle_timeout_min * 60:
             self.pause_session(idle_sec)
             self.idle_threshold_reached.emit(idle_timeout_min)
@@ -155,39 +160,39 @@ class TrackerService(QObject):
         if activity == self.current_activity:
             return
 
-        self._close_current_activity()
+        offset = self.current_elapsed_seconds()
+        self._close_current_activity(offset)
         if activity is None:
             self.focus_updated.emit("", "", "")
             return
 
         app_name, process_name, window_title, website = activity
-        self.log_start_timestamp = time.monotonic()
+        self.log_start_offset = offset
         self.current_log_id = database.add_activity_log(
             self.session_id, app_name, process_name, window_title, website,
-            datetime.datetime.now().isoformat(),
+            datetime.datetime.now().isoformat(), offset,
         )
         self.current_activity = activity
         self.focus_updated.emit(app_name or "", window_title or "", website or "")
 
-    def _close_current_activity(self, idle_seconds=0):
-        if self.current_log_id:
-            observed = max(0, int(time.monotonic() - self.log_start_timestamp))
-            excluded = min(idle_seconds, observed)
-            duration = observed - excluded
-            end_iso = (datetime.datetime.now() - datetime.timedelta(seconds=excluded)).isoformat()
-            database.update_activity_log_end(self.current_log_id, end_iso, duration)
+    def _close_current_activity(self, offset=None):
+        if self.current_log_id is not None:
+            if offset is None:
+                offset = self.current_elapsed_seconds()
+            duration = max(0, offset - self.log_start_offset)
+            database.update_activity_log_end(self.current_log_id, datetime.datetime.now().isoformat(), duration)
             self.current_log_id = None
             self.current_activity = None
 
     def live_activity(self, project_id):
         if self.project_id == project_id and self.current_log_id is not None:
-            seconds = max(0, int(time.monotonic() - self.log_start_timestamp))
+            seconds = max(0, self.current_elapsed_seconds() - self.log_start_offset)
             return self.current_log_id, seconds
         return None
 
     def get_project_usage(self, project_id):
-        usage = database.get_project_usage(project_id)
         live = self.live_activity(project_id)
+        usage = database.get_project_usage(project_id, include_open=live is None)
         if live is None:
             return usage
 
@@ -198,4 +203,6 @@ class TrackerService(QObject):
             if entry["name"] == activity_name:
                 entry["total_seconds"] += running_seconds
                 break
+        else:
+            usage.append({"name": activity_name, "total_seconds": running_seconds})
         return sorted(usage, key=lambda entry: entry["total_seconds"], reverse=True)
