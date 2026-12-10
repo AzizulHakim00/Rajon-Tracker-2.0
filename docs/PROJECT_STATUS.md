@@ -16,4 +16,4 @@ Recording catalog and conversion, configurable retention, report analytics and c
 
 ## QA artifact and repository status
 
-Portable extraction, SHA-256 checks, frozen startup, FFmpeg availability, and setup payload extraction and startup passed locally. Automatic approval review blocked the public GitHub push pending authorization for the inherited history and alpha source. The binaries are unsigned and remain local QA artifacts. Fresh-account installation and live selected-monitor recording are open acceptance items.
+Portable extraction, SHA-256 checks, frozen startup, FFmpeg availability, and setup payload extraction and startup passed locally. After authorization, the Tracker-v2 history and alpha source were published to the production repository. Follow the branch checks in [draft pull request #1](https://github.com/AzizulHakim00/Rajon-Tracker-2.0/pull/1). The binaries are unsigned and remain local QA artifacts. Fresh-account installation and live selected-monitor recording are open acceptance items.
