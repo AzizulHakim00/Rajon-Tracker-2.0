@@ -14,8 +14,17 @@ log = logging.getLogger(__name__)
 WINDOWS_DESKTOP = ["-f", "gdigrab", "-framerate", "15", "-draw_mouse", "1", "-i", "desktop"]
 
 
+def encoder_path():
+    if getattr(sys, "frozen", False):
+        directory = Path(sys._MEIPASS) / "imageio_ffmpeg" / "binaries"
+        for path in directory.glob("ffmpeg-win-*.exe"):
+            return str(path)
+        raise RuntimeError(f"The bundled FFmpeg executable is missing from {directory}.")
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
 def check_windows_encoder():
-    program = imageio_ffmpeg.get_ffmpeg_exe()
+    program = encoder_path()
     for flag, name in (("-devices", "gdigrab"), ("-encoders", "libx264")):
         result = subprocess.run(
             [program, "-hide_banner", flag], check=True, capture_output=True, text=True,
@@ -58,7 +67,7 @@ class ScreenRecorder(QObject):
         if self.state != "idle":
             return
         try:
-            program = imageio_ffmpeg.get_ffmpeg_exe()
+            program = encoder_path()
             self.directory.mkdir(parents=True, exist_ok=True)
         except (OSError, RuntimeError) as exc:
             log.warning("Unable to initialize screen recording: %s", exc)

@@ -92,17 +92,25 @@ def main():
     parser.add_argument('--self-test', action='store_true', help='Run an isolated, noninteractive startup check')
     parser.add_argument('--check-encoder', action='store_true', help='Verify the Windows recorder dependencies')
     parser.add_argument('--screenshot', type=Path, help='Save the self-test dashboard image')
+    parser.add_argument('--diagnostic-log', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.check_encoder:
-        from services.screen_recorder import check_windows_encoder
-        check_windows_encoder()
-        if not args.self_test:
-            return 0
-    if args.self_test:
-        with tempfile.TemporaryDirectory(prefix='rajon-self-test-') as folder:
-            os.environ['RAJON_TRACKER_DATA_DIR'] = folder
-            os.environ['QT_QPA_PLATFORM'] = 'offscreen'
-            return run_app(True, args.screenshot)
+    if args.check_encoder or args.self_test:
+        try:
+            if args.check_encoder:
+                from services.screen_recorder import check_windows_encoder
+                check_windows_encoder()
+            if args.self_test:
+                with tempfile.TemporaryDirectory(prefix='rajon-self-test-') as folder:
+                    os.environ['RAJON_TRACKER_DATA_DIR'] = folder
+                    os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+                    return run_app(True, args.screenshot)
+        except Exception:
+            if not args.diagnostic_log:
+                raise
+            import traceback
+            args.diagnostic_log.write_text(traceback.format_exc(), encoding='utf-8')
+            return 1
+        return 0
     return run_app()
 
 

@@ -45,8 +45,15 @@ def main():
         stage = Path(scratch)
         pyinstaller("--workpath", stage / "work-app", "--distpath", stage, ROOT / "Rajon_Tracker.spec")
         app = stage / "Rajon_Tracker"
-        subprocess.run([app / "Rajon_Tracker.exe", "--self-test", "--check-encoder"],
-                       cwd=stage, check=True, timeout=90)
+        diagnostic = stage / "frozen-smoke.log"
+        try:
+            subprocess.run([app / "Rajon_Tracker.exe", "--self-test", "--check-encoder",
+                            "--diagnostic-log", diagnostic], cwd=stage, check=True, timeout=90)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if diagnostic.is_file():
+                print(diagnostic.read_text(encoding="utf-8"), file=sys.stderr)
+            raise
+        print("Frozen startup and Windows screen encoder checks passed.", flush=True)
 
         portable = stage / f"Rajon_Tracker_{version}_Windows_x64.zip"
         create_portable_zip(app, portable)
