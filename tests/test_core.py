@@ -217,6 +217,29 @@ class TrackerTests(unittest.TestCase):
             activity_seconds = conn.execute("SELECT SUM(duration_seconds) FROM activity_logs").fetchone()[0]
         self.assertLessEqual(activity_seconds, 5)
 
+    def test_idle_trims_segments_already_closed_across_foreground_switches(self):
+        database.set_setting("record_activity", "1")
+        self.service.start_session(self.project_id)
+        self.clock.value += 10
+        self.foreground.return_value = ("Browser", "browser.exe", "Draft", "")
+        self.service.refresh_activity()
+        self.clock.value += 10
+        self.foreground.return_value = ("Reader", "reader.exe", "Draft", "")
+        self.service.refresh_activity()
+        self.clock.value += 50
+        self.service.pause_session(65)
+
+        with closing(database.get_connection()) as conn:
+            durations = [row[0] for row in conn.execute(
+                "SELECT duration_seconds FROM activity_logs ORDER BY id"
+            )]
+        self.assertEqual(durations, [5, 0, 0])
+        self.service.resume_session()
+        self.clock.value += 7
+        self.service.stop_session()
+        self.assertEqual(database.get_project_total_time(self.project_id), 12)
+        self.assertEqual(sum(log["total_seconds"] for log in database.get_project_usage(self.project_id)), 12)
+
 
 if __name__ == "__main__":
     unittest.main()

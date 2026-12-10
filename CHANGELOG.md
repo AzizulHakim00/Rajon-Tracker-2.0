@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0-alpha.1
+
+- Introduced a separate 2.0 profile and explicit legacy import.
+- Corrected monotonic idle accounting across foreground activity segments.
+- Scoped consent-based recording to a selected display and validated staged output.
+- Moved report rendering to a background worker and honored the selected project.
+- Added Windows alpha packaging and verification checks.
+
 ## 1.2.1 - 2026-12-10
 
 - Show foreground app and tab status live, recognize more browser processes, and share AI title matching across the dashboard and reports.

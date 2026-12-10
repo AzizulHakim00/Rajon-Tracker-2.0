@@ -7,7 +7,7 @@ from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, St
 ROOT = Path(SPECPATH)
 sys.path.insert(0, str(ROOT))
 from config import APP_VERSION, APP_NAME
-version_tuple = tuple(int(part) for part in APP_VERSION.split('.')) + (0,)
+version_tuple = tuple(int(part) for part in APP_VERSION.split('-', 1)[0].split('.')) + (0,)
 version_info = VSVersionInfo(
     ffi=FixedFileInfo(filevers=version_tuple, prodvers=version_tuple, mask=0x3f,
                      flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)),

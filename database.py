@@ -1,21 +1,27 @@
 import sqlite3
 import datetime
 import os
+from contextlib import closing
+from pathlib import Path
 from config import APP_DATA_DIR, DB_PATH, DEFAULT_SETTINGS
 
 VALID_PROJECT_MODES = {"normal", "exam"}
 
-def get_connection():
-    conn = sqlite3.connect(DB_PATH)
+def get_connection(path=None):
+    conn = sqlite3.connect(DB_PATH if path is None else path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")
     return conn
 
-def init_db():
-    conn = get_connection()
+def init_db(path=None):
+    conn = get_connection(path)
     c = conn.cursor()
-    
+    c.execute("BEGIN IMMEDIATE")
+    if c.execute("PRAGMA user_version").fetchone()[0] > 1:
+        conn.close()
+        raise ValueError("The database was created by a newer version of Rajon Tracker.")
+
     # Projects Table
     c.execute('''
     CREATE TABLE IF NOT EXISTS projects (
@@ -110,8 +116,13 @@ def init_db():
     )
     ''')
     
-    conn.commit()
-    
+    activity_columns = {row["name"] for row in c.execute("PRAGMA table_info(activity_logs)")}
+    if "session_offset" not in activity_columns:
+        c.execute("ALTER TABLE activity_logs ADD COLUMN session_offset INTEGER")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_activity_session_offset ON activity_logs(session_id, session_offset)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id)")
+    c.execute("PRAGMA user_version=1")
+
     # Insert default settings if they don't exist
     now_iso = datetime.datetime.now().isoformat()
     for key, value in DEFAULT_SETTINGS.items():
@@ -270,6 +281,7 @@ def create_session(project_id, start_time_iso=None):
         
     try:
         with conn:
+            c.execute("BEGIN IMMEDIATE")
             project = c.execute("SELECT mode, exam_completed, is_active FROM projects WHERE id=?", (project_id,)).fetchone()
             if not project or not project["is_active"]:
                 raise ValueError("Project does not exist or is archived")
@@ -342,13 +354,13 @@ def save_settings(mapping):
 
 
 def backup_database(path):
-    source = get_connection()
-    destination = sqlite3.connect(path)
-    try:
-        source.backup(destination)
-    finally:
-        destination.close()
-        source.close()
+    target = Path(path).resolve()
+    if target == Path(DB_PATH).resolve() or (target.exists() and target.samefile(DB_PATH)):
+        raise ValueError("Choose a backup file other than the live database.")
+    if target.exists():
+        raise FileExistsError("Choose a new backup filename.")
+    from services.migration import copy_database
+    copy_database(Path(DB_PATH), target)
     return path
 
 
@@ -361,7 +373,7 @@ def recover_interrupted_sessions():
             for row in rows:
                 conn.execute("UPDATE sessions SET status='Interrupted', end_time=? WHERE id=?",
                              (row["stopped_at"], row["id"]))
-                conn.execute("UPDATE activity_logs SET end_time=?, duration_seconds=MAX(0, CAST((julianday(?) - julianday(start_time))*86400 AS INTEGER)) WHERE session_id=? AND end_time IS NULL",
+                conn.execute("UPDATE activity_logs SET end_time=?, duration_seconds=CASE WHEN session_offset IS NULL THEN MAX(0, CAST(ROUND((julianday(?) - julianday(start_time))*86400) AS INTEGER)) ELSE duration_seconds END WHERE session_id=? AND end_time IS NULL",
                              (row["stopped_at"], row["stopped_at"], row["id"]))
             return len(rows)
     finally:
@@ -388,12 +400,12 @@ def finish_session(session_id, duration_seconds, idle_seconds=0, note="", finish
         conn.close()
     
 # --- Activity Logs ---
-def add_activity_log(session_id, app_name, process_name, window_title, website_domain, start_time):
+def add_activity_log(session_id, app_name, process_name, window_title, website_domain, start_time, session_offset=None):
     conn = get_connection()
     c = conn.cursor()
-    c.execute('''INSERT INTO activity_logs (session_id, app_name, process_name, window_title, website_domain, start_time, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)''',
-              (session_id, app_name, process_name, window_title, website_domain, start_time, datetime.datetime.now().isoformat()))
+    c.execute('''INSERT INTO activity_logs (session_id, app_name, process_name, window_title, website_domain, start_time, created_at, session_offset)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+              (session_id, app_name, process_name, window_title, website_domain, start_time, datetime.datetime.now().isoformat(), session_offset))
     log_id = c.lastrowid
     conn.commit()
     conn.close()
@@ -408,6 +420,45 @@ def update_activity_log_end(log_id, end_time, duration_seconds):
               (end_time, duration_seconds, log_id))
     conn.commit()
     conn.close()
+
+def checkpoint_session(session_id, elapsed, idle_total, activity_id=None):
+    now = datetime.datetime.now().isoformat()
+    with closing(get_connection()) as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET duration_seconds=?, idle_seconds=?, checkpoint_at=? WHERE id=? AND status='Active'",
+            (elapsed, idle_total, now, session_id),
+        )
+        if activity_id is not None:
+            conn.execute(
+                "UPDATE activity_logs SET duration_seconds=MAX(0, ? - session_offset) "
+                "WHERE id=? AND session_id=? AND end_time IS NULL",
+                (elapsed, activity_id, session_id),
+            )
+
+
+def pause_tracked_session(session_id, elapsed, duration, idle_total, status):
+    now = datetime.datetime.now()
+    with closing(get_connection()) as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET status=?, duration_seconds=?, idle_seconds=?, checkpoint_at=? WHERE id=?",
+            (status, duration, idle_total, now.isoformat(), session_id),
+        )
+        # Session offsets omit earlier pauses and use the current running interval's active clock.
+        # Closed segments are selected only when their measured extent intersects the cutoff.
+        rows = conn.execute(
+            "SELECT id, start_time, session_offset FROM activity_logs WHERE session_id=? "
+            "AND session_offset IS NOT NULL AND (end_time IS NULL OR "
+            "(? > ? AND session_offset + duration_seconds > ?))",
+            (session_id, elapsed, duration, duration),
+        )
+        for row in rows:
+            seconds = max(0, duration - row["session_offset"])
+            start = datetime.datetime.fromisoformat(row["start_time"])
+            conn.execute(
+                "UPDATE activity_logs SET end_time=?, duration_seconds=? WHERE id=?",
+                ((start + datetime.timedelta(seconds=seconds)).isoformat(), seconds, row["id"]),
+            )
+
 
 def get_today_usage():
     today_start = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
@@ -427,7 +478,7 @@ def get_today_usage():
     conn.close()
     return [dict(r) for r in rows]
 
-def get_project_usage(project_id):
+def get_project_usage(project_id, *, include_open=True):
     conn = get_connection()
     c = conn.cursor()
     query = '''
@@ -436,11 +487,11 @@ def get_project_usage(project_id):
         SUM(a.duration_seconds) as total_seconds
     FROM activity_logs a
     JOIN sessions s ON a.session_id = s.id
-    WHERE s.project_id = ?
+    WHERE s.project_id = ? AND (? OR a.end_time IS NOT NULL)
     GROUP BY name
     ORDER BY total_seconds DESC
     '''
-    c.execute(query, (project_id,))
+    c.execute(query, (project_id, include_open))
     rows = c.fetchall()
     conn.close()
     return [dict(r) for r in rows]

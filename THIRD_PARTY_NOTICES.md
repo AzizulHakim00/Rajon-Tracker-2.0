@@ -1,8 +1,9 @@
 # Third-party software
 
-Rajon Tracker uses unmodified third-party libraries. Their license notices are
-included with the built application under `third-party-licenses`. A build also
-includes a dependency inventory. Third-party rights are not changed by this project.
+Rajon Tracker bundles third-party components. The QA build includes license files
+under the bundled runtime's licenses directory and metadata for selected Python
+distributions. The audit also produces a separate software inventory. Bundled
+notices and this inventory are inputs to the public redistribution review.
 
 - CPython: Python Software Foundation license; https://www.python.org/downloads/source/
 - PySide6/Shiboken6 and Qt: open-source LGPL/GPL license options; this application

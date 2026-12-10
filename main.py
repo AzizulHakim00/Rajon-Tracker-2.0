@@ -93,7 +93,15 @@ def main():
     parser.add_argument('--check-encoder', action='store_true', help='Verify the Windows recorder dependencies')
     parser.add_argument('--screenshot', type=Path, help='Save the self-test dashboard image')
     parser.add_argument('--diagnostic-log', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--import-legacy', type=Path, help='Copy a legacy database into an unused 2.0 profile')
     args = parser.parse_args()
+    if args.import_legacy:
+        import config
+        from services.migration import import_legacy
+
+        counts, backup = import_legacy(args.import_legacy, Path(config.DB_PATH))
+        print(f"Imported {counts}. Verified legacy backup: {backup}")
+        return 0
     if args.check_encoder or args.self_test:
         try:
             if args.check_encoder:
@@ -102,7 +110,7 @@ def main():
             if args.self_test:
                 with tempfile.TemporaryDirectory(prefix='rajon-self-test-') as folder:
                     os.environ['RAJON_TRACKER_DATA_DIR'] = folder
-                    os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+                    os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
                     return run_app(True, args.screenshot)
         except Exception:
             if not args.diagnostic_log:

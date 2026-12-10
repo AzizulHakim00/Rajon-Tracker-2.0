@@ -55,18 +55,26 @@ def main():
             raise
         print("Frozen startup and Windows screen encoder checks passed.", flush=True)
 
-        portable = stage / f"Rajon_Tracker_{version}_Windows_x64.zip"
+        portable = stage / f"Rajon_Tracker_{version}_Windows_x64_Portable.zip"
         create_portable_zip(app, portable)
+        with zipfile.ZipFile(portable) as archive:
+            invalid_member = archive.testzip()
+            if invalid_member or "Rajon_Tracker/Rajon_Tracker.exe" not in archive.namelist():
+                raise RuntimeError(f"Portable archive verification failed: {invalid_member}")
         portable.replace(stage / "payload.zip")
         release = stage / "release.json"
         release.write_text(json.dumps({"version": version}), encoding="utf-8")
-        setup_name = f"Rajon_Tracker_{version}_Windows_Setup"
+        setup_name = f"Rajon_Tracker_{version}_Windows_x64_Setup"
         pyinstaller("--workpath", stage / "work-setup", "--specpath", stage,
                     "--distpath", stage, "--onefile", "--windowed", "--name", setup_name,
                     "--icon", ROOT / "assets/icons/rajon_tracker.ico",
                     "--add-data", f"{stage / 'payload.zip'}:.",
                     "--add-data", f"{release}:.",
                     ROOT / "installers/windows/setup_installer.py")
+
+        subprocess.run([stage / f"{setup_name}.exe", "--self-test"],
+                       cwd=stage, check=True, timeout=180)
+        print("Setup payload extraction and extracted startup checks passed.", flush=True)
 
         checksum_lines = []
         for source, filename in ((stage / "payload.zip", portable.name),

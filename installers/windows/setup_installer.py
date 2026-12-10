@@ -11,10 +11,10 @@ import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
 
-APP_NAME = "Rajon Tracker"
+APP_NAME = "Rajon Tracker 2.0"
 APP_EXE_NAME = "Rajon_Tracker.exe"
 UNINSTALL_EXE_NAME = "Rajon_Tracker_Uninstall.exe"
-UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Rajon Tracker"
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Rajon Tracker 2.0"
 
 
 def bundle_dir() -> Path:
@@ -135,7 +135,6 @@ def register_uninstaller(paths: dict[str, Path]) -> None:
         values = {
             "DisplayName": APP_NAME,
             "DisplayVersion": _version(),
-            "Publisher": "Rajon Tracker",
             "InstallLocation": str(paths["install_dir"]),
             "DisplayIcon": str(paths["install_dir"] / APP_EXE_NAME),
             "UninstallString": f'"{uninstall}" --uninstall',
@@ -225,6 +224,19 @@ def _wizard() -> tuple[str, str] | None:
 
 
 def main() -> int:
+    if "--self-test" in sys.argv:
+        with tempfile.TemporaryDirectory(prefix="rajon-setup-smoke-") as folder:
+            root = Path(folder)
+            paths = {"install_dir": root / "Programs" / APP_NAME, "app_data_dir": root / "Data"}
+            install_payload(bundle_dir() / "payload.zip", paths)
+            # Do not pass the onefile bootloader's extraction directory to another frozen app.
+            env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+            return subprocess.run(
+                [paths["install_dir"] / APP_EXE_NAME, "--self-test", "--check-encoder",
+                 "--diagnostic-log", root / "startup.log"],
+                env=env, timeout=90,
+            ).returncode
+
     silent = "--silent" in sys.argv
     try:
         if "--uninstall" in sys.argv:
