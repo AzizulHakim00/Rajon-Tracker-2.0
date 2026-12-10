@@ -47,8 +47,9 @@ class ScreenRecorderTests(unittest.TestCase):
         self.recorder.state_changed.connect(on_state)
         try:
             self.recorder.start(17, input_args=input_args)
-            timeout.start(20000)
-            loop.exec()
+            if self.recorder.state != "idle":
+                timeout.start(20000)
+                loop.exec()
             self.assertEqual(self.recorder.state, "idle", self.errors)
         finally:
             self.recorder.state_changed.disconnect(on_state)
